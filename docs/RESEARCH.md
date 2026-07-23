@@ -132,9 +132,30 @@ yt-dlp --skip-download --no-simulate --write-auto-sub --sub-lang "en.*" --sub-fo
   -o "%(id)s.%(ext)s" -P "$SCRATCH" "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
-`--sub-lang "en.*"` (a regex) is used rather than plain `en` because some videos carry only
-`en-orig`. When a video has both, yt-dlp writes **two identical files** — `ID.en.vtt` and
-`ID.en-orig.vtt`. Pick one; don't concatenate.
+### `--sub-langs` is a regex — never pass a pattern
+
+**This one bites hard.** `--sub-langs "en.*"` looks like a reasonable way to catch `en-orig` as well
+as `en`. It is not: yt-dlp matches it as a regex against every track, and a Bottle Shock video
+carries **16 English tracks**:
+
+```
+en            English
+en-orig       English (Original)
+en-en         English from English
+en-en-AU      English from English (Australia)
+en-en-CA / en-en-IN / en-en-IE / en-en-GB / en-en-US ...
+```
+
+Everything after `en-orig` is an auto-translation of English into English. `en.*` downloads all 16 —
+16 × ~200 KB of near-identical captions per video. Doing that across the catalogue got us
+**HTTP 429 rate-limited at video 200 of 433**, at which point every subsequent video fails too.
+
+Pass an exact track name: `--sub-langs en`. The few videos that publish only `en-orig` are handled
+by a second invocation for that video alone — asking for `"en,en-orig"` up front is worse, because
+`en-orig` 404s on some videos (e.g. `dyIoeVpgkk8`) and would fail a video whose `en` track was fine.
+
+`fetch-details` also passes `--retries 3 --retry-sleep exp=2:60`, and pauses 2 minutes when an error
+mentions 429 — once YouTube throttles you, continuing at speed just burns the work set.
 
 `upload_date` comes back as `YYYYMMDD` with no time component, so `PublishedAt` is date-precision only.
 

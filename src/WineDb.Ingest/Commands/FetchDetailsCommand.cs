@@ -16,6 +16,8 @@ namespace WineDb.Ingest.Commands;
 /// interrupted or failed run leaves the video in the work set.</summary>
 public static class FetchDetailsCommand
 {
+    private const int RateLimitBackoffMs = 120_000;
+
     public static async Task<int> RunAsync(
         WineDbContext db, YtDlpRunner ytDlp, int delayMs, CliOptions opts, CancellationToken ct)
     {
@@ -103,6 +105,14 @@ public static class FetchDetailsCommand
                         .Where(v => v.Id == item.Id)
                         .ExecuteUpdateAsync(s => s
                             .SetProperty(v => v.DetailsFetchError, Truncate(ex.Message, 1000)), ct);
+
+                    // Once YouTube starts throttling, every remaining video fails the same way.
+                    // Back off rather than burning through the work set producing nothing.
+                    if (ex.Message.Contains("429", StringComparison.Ordinal))
+                    {
+                        Log.Warning("Rate limited by YouTube — pausing {Seconds}s", RateLimitBackoffMs / 1000);
+                        await Task.Delay(RateLimitBackoffMs, ct);
+                    }
                 }
 
                 if (i < work.Count - 1 && delayMs > 0)
@@ -130,19 +140,21 @@ public static class FetchDetailsCommand
     private static async Task<FetchedDetails> FetchOneAsync(
         YtDlpRunner ytDlp, string videoId, string scratchDir, CancellationToken ct)
     {
-        // "en.*" also matches en-orig, which is what some videos carry instead of plain en.
-        var result = await ytDlp.RunAsync(
-        [
-            "--skip-download",
-            "--no-simulate",
-            "--write-auto-sub",
-            "--sub-lang", "en.*",
-            "--sub-format", "vtt",
-            "--print", "%(.{id,title,duration,upload_date,description})j",
-            "-o", "%(id)s.%(ext)s",
-            "-P", scratchDir,
-            $"https://www.youtube.com/watch?v={videoId}"
-        ], ct);
+        var result = await RunForSubLangAsync(ytDlp, videoId, scratchDir, "en", ct);
+        var vtt = ReadAndConsumeVtt(scratchDir, videoId);
+
+        // A handful of videos publish only the "en-orig" track. Retry for those alone rather than
+        // asking for both up front: a 404 on en-orig would otherwise fail a video whose en track
+        // downloaded perfectly well.
+        if (vtt is null)
+        {
+            var fallback = await RunForSubLangAsync(ytDlp, videoId, scratchDir, "en-orig", ct);
+            vtt = ReadAndConsumeVtt(scratchDir, videoId);
+            if (fallback.Success)
+            {
+                result = fallback;
+            }
+        }
 
         if (!result.Success)
         {
@@ -160,8 +172,31 @@ public static class FetchDetailsCommand
             meta.Description,
             meta.Duration is null ? null : (int)Math.Round(meta.Duration.Value),
             ParseUploadDate(meta.Upload_Date),
-            ReadAndConsumeVtt(scratchDir, videoId));
+            vtt);
     }
+
+    /// <summary>One yt-dlp invocation: metadata and captions together.
+    ///
+    /// <paramref name="subLang"/> must be an exact track name, never a pattern. yt-dlp treats
+    /// --sub-langs as a regex, and "en.*" matches all 16 English tracks a video carries
+    /// (en, en-orig, and the auto-translated en-en-AU / en-en-GB / ... set) — 16 downloads of the
+    /// same captions per video, which gets you rate-limited a couple of hundred videos in.</summary>
+    private static Task<YtDlpResult> RunForSubLangAsync(
+        YtDlpRunner ytDlp, string videoId, string scratchDir, string subLang, CancellationToken ct) =>
+        ytDlp.RunAsync(
+        [
+            "--skip-download",
+            "--no-simulate",
+            "--write-auto-sub",
+            "--sub-langs", subLang,
+            "--sub-format", "vtt",
+            "--retries", "3",
+            "--retry-sleep", "exp=2:60",
+            "--print", "%(.{id,title,duration,upload_date,description})j",
+            "-o", "%(id)s.%(ext)s",
+            "-P", scratchDir,
+            $"https://www.youtube.com/watch?v={videoId}"
+        ], ct);
 
     private static async Task StoreAsync(WineDbContext db, WorkItem item, FetchedDetails fetched, CancellationToken ct)
     {
