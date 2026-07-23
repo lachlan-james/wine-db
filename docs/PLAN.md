@@ -1,35 +1,99 @@
 # Wine DB — Implementation Plan
 
-> **Status: M1 complete (2026-07-23). Start at M2.**
+> **Status: M1, M2 and the free half of M3 complete (2026-07-23). Start at M3's Claude pass.**
 >
-> **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Those findings cost a round of live YouTube probing to obtain and several are not guessable.
+> **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Several findings there cost live probing or a failed run to obtain and are not guessable.
 
-## Already done
+## Start here (next session)
 
-**M1 — ingest, no LLM spend.** `docker-compose.yml` (mssql on :1433), the full schema as an EF Core
-migration, and the `migrate` / `sync-videos` / `fetch-details` verbs on `WineDb.Ingest`. Serilog logs
-to console and Seq. Run against the live channel: 437 `Video` rows with descriptions and VTT.
+**Everything through pass 1 is done and the data is in the database.** 437 videos, 1,377 wines.
+
+1. **You need to top up Anthropic credits before anything else.** The pass 1 batch ran out with two
+   videos left (`4AP4V7CE60k`, `WVWd8wTtgzM`, both `ExtractionState = Failed`). They stay in the work
+   set, so `extract-wines` picks up exactly those two once there's balance. Pass 2 cannot start
+   without credit either.
+2. **Work is on branch `m2-extract-wines`, six commits ahead of `main`, not merged.** Working tree
+   clean, 87 tests green. Merge with `git checkout main && git merge --ff-only m2-extract-wines`.
+3. **Next deliverable is `extract-notes` (M3's Claude pass).** The deterministic half — `VttParser`,
+   de-duplication, time slicing — is already written and tested. What's missing is the prompt, the
+   schema, and the command. Model it on `ExtractWinesCommand`, which already has the batch
+   plumbing, resume-from-`BatchJob`, and `--dry-run` costing worked out.
+4. Then M4 (API + React UI). There is real data to design filters against now — grape, country,
+   colour and price distributions are in the database.
+
+### Current data state
+
+| | |
+|---|---|
+| Videos | 437, all with descriptions; 425 with transcripts (12 genuinely have no English captions) |
+| Extracted / NoWines / Failed | 255 / 180 / 2 |
+| Wines | 1,377 across 255 videos; 1,255 distinct `NormalizedKey` |
+| Field completeness | producer 1366, purchase URL 1296, vintage 1253, colour 1341, region 940, price 27 |
+| Ready for pass 2 | **1,259** wines with a `StartSeconds` *and* a transcript |
+| Tasting notes | 0 — pass 2 has not run |
+
+Red 641, White 507, Sparkling 81, Rosé 51, Orange 47, Unknown 36, Fortified 14.
+Australia 668, France 194, Italy 173, New Zealand 50, Spain 41, South Africa 36.
+
+### What each milestone actually produced
+
+**M1 — ingest, no LLM spend.** `docker-compose.yml` (mssql on :1433), the schema as an EF Core
+migration, `migrate` / `sync-videos` / `fetch-details`. Serilog to console and Seq.
+
+**M2 — pass 1, ~$5 spent.** `DescriptionCleaner`, `TimestampIndex`, `WineExtractionSchema`,
+`WineExtractionPrompt`, `WineNormalizer`, `WineLabel`, `ExtractionWriter`, `BatchCustomId`, plus
+`extract-wines` and `relabel-wines` on the CLI.
+
+**M3 groundwork — free.** `VttParser`: de-duplicates yt-dlp's rolling two-line window and slices by
+time. Measured 66.5% token saving; that comes straight off pass 2.
 
 ```
 src/WineDb.Core/Entities/        Video, Wine, BatchJob, enums
-src/WineDb.Core/WineDbContext.cs + WineDbContextFactory.cs (design-time)
-src/WineDb.Core/Migrations/      InitialSchema
-src/WineDb.Ingest/               Program.cs (config, Serilog, dispatch), CliOptions, YtDlpRunner,
-                                 Commands/SyncVideosCommand.cs, Commands/FetchDetailsCommand.cs
+src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser
+src/WineDb.Core/Extraction/      WineExtractionResult/Schema/Prompt, WineNormalizer, WineLabel,
+                                 ExtractionWriter, BatchCustomId
+src/WineDb.Ingest/Extraction/    WineExtractor (Anthropic SDK wrapper)
+src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, RelabelWines
+tests/WineDb.Tests/Fixtures/     4 descriptions + 2 VTTs, saved verbatim from the DB
 ```
 
-Two deviations from the schema as drafted below, both in `Video`:
+Still untouched: no `web/`, no Testcontainers, and `WineDb.Api` is still the stock `Hello World!`.
 
-- **`DetailsFetchedAt` / `DetailsFetchError`** — the idempotency key for `fetch-details`. Set only on
-  success, so an interrupted or failed run leaves the video in the work set, and a video with no
-  captions is not retried forever.
-- **`ListingPosition`** — position in the channel listing when first seen. `PublishedAt` is unknown
-  until `fetch-details` has run, so without this there's no "newest first" to work through.
+### Schema deviations from the draft below
 
-Still nothing for M2 onward: no `web/`, no Anthropic or Testcontainers packages, no tests, and
-`WineDb.Api` is still the stock `Hello World!`.
+- **`Video.DetailsFetchedAt` / `DetailsFetchError`** — the idempotency key for `fetch-details`. Set
+  only on success, so an interrupted or failed run leaves the video in the work set, and a video
+  with no captions is not retried forever.
+- **`Video.ListingPosition`** — position in the channel listing when first seen. `PublishedAt` is
+  unknown until `fetch-details` has run, so without this there's no "newest first" to work through.
+- **`Wine.RawLabel` is tidied, not strictly verbatim.** Lineup numbering (`Wine #3 - `) is stripped
+  and a URL-only label is replaced. See the labelling note under M2 lessons below.
 
-**Start at M2** in the Milestones table below.
+## Lessons from the M2 run — read before writing pass 2
+
+Pass 2 reuses the same batch plumbing, so these all apply again.
+
+- **`custom_id` must match `^[a-zA-Z0-9_-]{1,64}$`.** `desc:{videoId}` was rejected and *the whole
+  batch* failed. Use `BatchCustomId.ForNotes(wineId)`, which is already written and tested.
+- **`ProcessingStatus.ToString()` returns raw JSON, quotes included.** Comparing it to `ended`
+  never matches and the poller spins forever against results you have already paid for. Use
+  `WineExtractor.NormalizeStatus`.
+- **Write the `BatchJob` row before polling.** This is what let a broken poller be killed and the
+  batch recovered rather than resubmitted. It is proven, not theoretical — rely on it.
+- **`--dry-run` twice caught bugs that would have corrupted data**, once in extraction costing and
+  once in the relabel repair. Never skip it, including for free deterministic commands.
+- **Be specific about which text a field comes from.** "Verbatim from the description" put product
+  URLs in `RawLabel` for 17% of wines, because the `BUY THE WINES:` line is exactly as verbatim as
+  the timestamp entry. The structured fields were right; only the label was ambiguous.
+- **`Effort = low` is enough.** Every fixture came back perfect. This is mechanical extraction from
+  text handed to the model, not reasoning. Leave `thinking` off (omitting it means no thinking on
+  Opus 4.8) — structured outputs constrain the response anyway.
+- **Costing:** input tokens are counted for real by `count_tokens` (free); only output is guessed,
+  via `Pricing:EstimatedOutputTokensPerVideo` in `appsettings.json`. Pass 1 estimated $5.19 and the
+  real work matched closely.
+- **Pass 2 should be cheaper than the plan's $10.** Real segments average **77 seconds**, about
+  520 tokens per slice, not the 1–2k assumed. With ~1,259 slices, estimate **$6–8** — but run
+  `--dry-run` for a counted figure first.
 
 ## Context
 
@@ -146,9 +210,29 @@ Structured output via `output_config.format` (json_schema, `strict`-style with `
 **`end_seconds` is computed in C#, not by the model** — next wine's start, else the next non-wine timestamp entry (`Group Chat!`, `Wine Of The Week!`), else `start + 180`. Deterministic beats plausible.
 
 ### 4. `extract-notes` — Claude pass 2 (transcript slice → notes)
-Only for wines with a resolved `[start, end)`. The VTT needs cleaning first: yt-dlp auto-captions emit each line twice, once with inline `<00:00:43.600><c>` word timings. Dedupe, strip markup, take cues in range → ~1–2k tokens.
 
-Output: `{ tasting_notes, descriptors[], verdict|null, price_mentioned_aud|null }`. A stated price here upgrades `PriceConfidence` to `Stated`.
+**Not built. This is the next deliverable.** The VTT half is done: `VttParser.Slice(vtt, start, end)`
+returns clean, de-duplicated prose for a wine's segment. Measured at ~520 tokens for a 128s segment,
+not the 1–2k originally assumed.
+
+Work set: `Wine.StartSeconds IS NOT NULL AND Video.TranscriptVtt IS NOT NULL` — **1,259 wines**.
+Skip wines already carrying `NotesExtractedAt` unless `--force`.
+
+Output: `{ tasting_notes, descriptors[], verdict|null, price_mentioned_aud|null }`. A stated price
+here upgrades `PriceConfidence` to `Stated`; pass 1 only ever sets `Inferred`.
+
+Two things worth knowing before writing the prompt:
+
+- **Auto-captions mangle wine names** — a real slice contains "rezlingesque gvertzy" for
+  Riesling-esque / Gewürztraminer. Pass the wine's identity (label, grape, producer) into the prompt
+  as context and tell the model the transcript spelling is unreliable, so it doesn't "correct" the
+  wine into something else.
+- **Prices are said aloud constantly.** The wine-1 slice alone contains "$38", "$25" and "28 bucks",
+  which are the tasters' *guesses* before the reveal, not the actual price. The prompt must
+  distinguish a guessed price from a stated one, or `PriceAud` will fill with nonsense.
+
+Reuse `BatchCustomId.ForNotes(wineId)`, `WineExtractor`'s batch methods, and the `BatchJob` resume
+path. Copy the `--dry-run` costing approach from `ExtractWinesCommand` verbatim.
 
 ### Batching, cost, and safety
 
@@ -218,9 +302,9 @@ docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'W
 | # | Deliverable | Verify by |
 |---|---|---|
 | ~~M1~~ | ~~compose + schema + `sync-videos` + `fetch-details`~~ | **Done 2026-07-23** — 437 `Video` rows with descriptions + VTT. No LLM spend. |
-| M2 | pass 1 + batch plumbing | `--dry-run`, then `--limit 10`, eyeball, then full backfill |
-| M3 | pass 2 tasting notes | spot-check notes against the video at the timestamp |
-| M4 | API + React UI | browse, filter, click through to YouTube |
+| ~~M2~~ | ~~pass 1 + batch plumbing~~ | **Done 2026-07-23** — 1,377 wines from 255 videos, ~$5. 2 videos left `Failed` on credit exhaustion. |
+| M3 | pass 2 tasting notes | `VttParser` done and tested. **Prompt + schema + `extract-notes` command remain.** Needs credit. Spot-check notes against the video at the timestamp. |
+| M4 | API + React UI | browse, filter, click through to YouTube. Real data now exists to design filters against. |
 | M5 | `refresh` command for new videos | run against the channel, only new videos processed |
 
 M1 is entirely free and de-risks the expensive part — if yt-dlp output disappoints, we find out before spending anything.
@@ -234,11 +318,27 @@ dotnet run --project src/WineDb.Ingest -- sync-videos
 dotnet run --project src/WineDb.Ingest -- fetch-details --dry-run   # prints the work set
 dotnet run --project src/WineDb.Ingest -- fetch-details             # ~30 min for 437, resumable
 dotnet run --project src/WineDb.Ingest -- extract-wines --dry-run     # cost estimate, no spend
-dotnet run --project src/WineDb.Ingest -- extract-wines --limit 10    # trial
-dotnet run --project src/WineDb.Ingest -- extract-wines               # full backfill (batch)
-dotnet run --project src/WineDb.Ingest -- extract-notes
-dotnet test                                             # unit + integration
+dotnet run --project src/WineDb.Ingest -- extract-wines --video ID    # single video, synchronous
+dotnet run --project src/WineDb.Ingest -- extract-wines               # >20 videos routes to batch
+dotnet run --project src/WineDb.Ingest -- relabel-wines --dry-run     # label repair, no spend
+dotnet run --project src/WineDb.Ingest -- extract-notes               # M3, not built yet
+dotnet test                                             # 87 tests, no DB or network needed
 cd web && npm run build && cd .. && dotnet run --project src/WineDb.Api
+```
+
+The API key lives in user secrets (`Anthropic:ApiKey`), already set; `ANTHROPIC_API_KEY` works as a
+fallback. Never paste the key into a chat session — run `user-secrets` yourself in a terminal.
+
+Handy queries while working:
+
+```bash
+# extraction progress
+docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'WineDb!Local1' -C \
+  -d WineDb -W -s'|' -Q "SET NOCOUNT ON; SELECT ExtractionState, COUNT(*) FROM Videos GROUP BY ExtractionState"
+
+# export a fixture verbatim (-y 0 stops sqlcmd wrapping; it is mutually exclusive with -h)
+docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'WineDb!Local1' -C \
+  -d WineDb -y 0 -Q "SET NOCOUNT ON; SELECT Description FROM Videos WHERE Id='7DNwPf5gvtw'"
 ```
 
 Then open the app, filter to Pinot Noir under $60, and click through to the tasting moment. Logs and per-video token/cost land in Seq at http://localhost:5341.

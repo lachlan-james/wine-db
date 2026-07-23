@@ -194,6 +194,30 @@ Real transcribed text from `7DNwPf5gvtw`:
 
 This is the reason wine *identity* is taken from the description, never the transcript. The transcript is only asked for tasting descriptors, where phonetic noise matters much less.
 
+## Anthropic API findings (from the pass 1 backfill, 2026-07-23)
+
+Learned by hitting them, not by reading docs. All apply again to pass 2.
+
+- **`custom_id` must match `^[a-zA-Z0-9_-]{1,64}$`.** A colon is invalid, and one bad id rejects the
+  *entire* batch with a 400 at submission. Nothing is charged for a rejected batch.
+- **`ProcessingStatus.ToString()` returns the raw JSON value, quotes included** — `"in_progress"`,
+  not `in_progress`. A naive comparison to `ended` never matches and the poller runs forever against
+  results already paid for. `WineExtractor.NormalizeStatus` handles it.
+- **The C# SDK's batch types are not the message types.** `Anthropic.Models.Messages.Batches.Request`
+  wraps `...Batches.Params`, which is a separate type from `MessageCreateParams` with the same
+  shape — the request has to be built twice. The results method is `ResultsStreaming`, not `Results`.
+- **Structured outputs need every property listed in `required`** and `additionalProperties: false`
+  on every object, or the API rejects the schema. Optional fields are expressed as
+  `type: ["string", "null"]`, which is better anyway — a missing answer comes back as an explicit
+  null rather than an absent key.
+- **`Effort = low` is sufficient for extraction from semi-structured text.** All four fixtures came
+  back perfect. Omitting `thinking` entirely means no thinking on Opus 4.8, which is what you want
+  here.
+- **Batch turnaround was ~9 minutes for 433 requests**, far inside the 24h ceiling.
+- **Running out of credit mid-batch fails individual requests**, it does not fail the batch. Those
+  came back as errored results with "credit balance is too low" and were marked `Failed`, staying in
+  the work set for a re-run.
+
 ## Local environment (as of 2026-07-23)
 
 | Thing | State |

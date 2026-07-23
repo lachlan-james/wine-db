@@ -47,3 +47,12 @@ Local run only, we won't deploy this.
   unrelated MSSQL container; leave it alone. Seq is already running on `:5341` and is the log sink.
 - Video **titles are A/B tested by YouTube** — a handful change between two listings seconds apart.
   `sync-videos` reporting "N changed" on a no-op re-run is expected, not a bug. Key on video id only.
+- **`yt-dlp --sub-langs` is a regex.** `"en.*"` matches all 16 English tracks a video carries
+  (including auto-translations of English into English) and will get you HTTP 429'd mid-backfill.
+  Pass the exact track name.
+- **Batch `custom_id` must match `^[a-zA-Z0-9_-]{1,64}$`** — no colons — and one bad id rejects the
+  whole batch. Use `BatchCustomId`.
+- **Always `--dry-run` first, including for free deterministic commands.** It caught two separate
+  data-corrupting bugs during M2, one of which would have stripped the vintage off 577 wines.
+- Wine *identity* is settled: 1,377 wines are in the DB. **Tasting notes are not** — pass 2
+  (`extract-notes`) is the next thing to build, and it needs Anthropic credit.
