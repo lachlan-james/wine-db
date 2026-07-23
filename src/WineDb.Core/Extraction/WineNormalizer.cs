@@ -17,7 +17,7 @@ public static partial class WineNormalizer
         var parts = new[] { Simplify(producer), vintage?.ToString(CultureInfo.InvariantCulture), Simplify(grape) };
 
         return parts.All(string.IsNullOrEmpty)
-            ? Simplify(rawLabel)
+            ? Simplify(rawLabel) ?? string.Empty
             : string.Join('|', parts.Select(p => p ?? string.Empty));
     }
 

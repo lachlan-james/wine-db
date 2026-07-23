@@ -12,12 +12,9 @@ public sealed class WineExtractor(AnthropicClient client, ExtractionSettings set
 {
     public string Model => settings.Model;
 
-    /// <summary>custom_id for the Batch API. Results come back in any order, so this is how a
-    /// result is tied to its video — never position.</summary>
-    public static string CustomId(string videoId) => $"desc:{videoId}";
+    public static string CustomId(string videoId) => BatchCustomId.ForDescription(videoId);
 
-    public static string? VideoIdFromCustomId(string customId) =>
-        customId.StartsWith("desc:", StringComparison.Ordinal) ? customId["desc:".Length..] : null;
+    public static string? VideoIdFromCustomId(string customId) => BatchCustomId.VideoIdFrom(customId);
 
     public MessageCreateParams BuildRequest(string videoTitle, string? description)
     {
@@ -111,8 +108,13 @@ public sealed class WineExtractor(AnthropicClient client, ExtractionSettings set
     public async Task<string> GetBatchStatusAsync(string batchId, CancellationToken ct)
     {
         var batch = await client.Messages.Batches.Retrieve(batchId, cancellationToken: ct);
-        return batch.ProcessingStatus.ToString() ?? "unknown";
+        return NormalizeStatus(batch.ProcessingStatus.ToString());
     }
+
+    /// <summary>ProcessingStatus stringifies to its raw JSON form — quotes included — so a naive
+    /// comparison against "ended" never matches and the poller spins forever. Strip them.</summary>
+    public static string NormalizeStatus(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? "unknown" : raw.Trim().Trim('"').ToLowerInvariant();
 
     public async IAsyncEnumerable<BatchResultEntry> StreamResultsAsync(
         string batchId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)

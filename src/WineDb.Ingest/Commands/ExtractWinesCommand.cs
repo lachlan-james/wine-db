@@ -192,7 +192,7 @@ public static class ExtractWinesCommand
         {
             var status = await extractor.GetBatchStatusAsync(job.AnthropicBatchId, ct);
 
-            if (string.Equals(status, "ended", StringComparison.OrdinalIgnoreCase))
+            if (status is "ended" or "canceled" or "expired")
             {
                 break;
             }
