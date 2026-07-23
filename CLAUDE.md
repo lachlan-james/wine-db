@@ -54,5 +54,8 @@ Local run only, we won't deploy this.
   whole batch. Use `BatchCustomId`.
 - **Always `--dry-run` first, including for free deterministic commands.** It caught two separate
   data-corrupting bugs during M2, one of which would have stripped the vintage off 577 wines.
-- Wine *identity* is settled: 1,377 wines are in the DB. **Tasting notes are not** — pass 2
-  (`extract-notes`) is the next thing to build, and it needs Anthropic credit.
+- **`--dry-run` is not enough on its own before a batch** — it only calls `count_tokens` and never
+  validates the output schema. Trial 5 real items first. That caught an unsupported `maxItems`
+  keyword that would have rejected all 1,264 pass 2 requests at submission.
+- **The data pipeline is finished.** 1,389 wines, 1,250 with tasting notes, 36 with a price actually
+  said aloud. Next up is M4 — the API and the React UI. No further LLM spend is needed.

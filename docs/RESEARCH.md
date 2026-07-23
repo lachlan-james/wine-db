@@ -194,9 +194,9 @@ Real transcribed text from `7DNwPf5gvtw`:
 
 This is the reason wine *identity* is taken from the description, never the transcript. The transcript is only asked for tasting descriptors, where phonetic noise matters much less.
 
-## Anthropic API findings (from the pass 1 backfill, 2026-07-23)
+## Anthropic API findings (from both backfills, 2026-07-23)
 
-Learned by hitting them, not by reading docs. All apply again to pass 2.
+Learned by hitting them, not by reading docs.
 
 - **`custom_id` must match `^[a-zA-Z0-9_-]{1,64}$`.** A colon is invalid, and one bad id rejects the
   *entire* batch with a 400 at submission. Nothing is charged for a rejected batch.
@@ -213,7 +213,16 @@ Learned by hitting them, not by reading docs. All apply again to pass 2.
 - **`Effort = low` is sufficient for extraction from semi-structured text.** All four fixtures came
   back perfect. Omitting `thinking` entirely means no thinking on Opus 4.8, which is what you want
   here.
-- **Batch turnaround was ~9 minutes for 433 requests**, far inside the 24h ceiling.
+- **`maxItems` on an array is rejected by structured outputs**: `"output_config.format.schema: For
+  'array' type, property 'maxItems' is not supported"`. It is a 400 at request time, so in the batch
+  path it rejects the whole submission the way a bad `custom_id` does. Put the cap in the property
+  description and enforce it in C#. `additionalProperties`, `enum` and `type: ["string","null"]` are
+  all fine — it is specifically the array size keywords.
+- **`--dry-run` does not validate the output schema.** It only calls `count_tokens`, which never
+  sees `output_config`. A schema error is invisible until a request is actually sent, which is why a
+  5-item trial run before a batch is worth its few cents.
+- **Batch turnaround was ~9 minutes for 433 requests** and ~3 minutes for 1,264, far inside the 24h
+  ceiling. Results stream back fast enough that applying them is the slower half.
 - **Running out of credit mid-batch fails individual requests**, it does not fail the batch. Those
   came back as errored results with "credit balance is too low" and were marked `Failed`, staying in
   the work set for a re-run.

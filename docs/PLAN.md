@@ -1,36 +1,40 @@
 # Wine DB — Implementation Plan
 
-> **Status: M1, M2 and the free half of M3 complete (2026-07-23). Start at M3's Claude pass.**
+> **Status: M1, M2 and M3 complete (2026-07-23). The data pipeline is finished. Start at M4 — the API and UI.**
 >
 > **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Several findings there cost live probing or a failed run to obtain and are not guessable.
 
 ## Start here (next session)
 
-**Everything through pass 1 is done and the data is in the database.** 437 videos, 1,377 wines.
+**Both Claude passes are done and the data is in the database.** 437 videos, 1,389 wines, 1,250 of
+them carrying tasting notes. Roughly $13 spent in total, as forecast.
 
-1. **You need to top up Anthropic credits before anything else.** The pass 1 batch ran out with two
-   videos left (`4AP4V7CE60k`, `WVWd8wTtgzM`, both `ExtractionState = Failed`). They stay in the work
-   set, so `extract-wines` picks up exactly those two once there's balance. Pass 2 cannot start
-   without credit either.
-2. **Work is on branch `m2-extract-wines`, six commits ahead of `main`, not merged.** Working tree
-   clean, 87 tests green. Merge with `git checkout main && git merge --ff-only m2-extract-wines`.
-3. **Next deliverable is `extract-notes` (M3's Claude pass).** The deterministic half — `VttParser`,
-   de-duplication, time slicing — is already written and tested. What's missing is the prompt, the
-   schema, and the command. Model it on `ExtractWinesCommand`, which already has the batch
-   plumbing, resume-from-`BatchJob`, and `--dry-run` costing worked out.
-4. Then M4 (API + React UI). There is real data to design filters against now — grape, country,
-   colour and price distributions are in the database.
+1. **Next deliverable is M4 — the API and the React UI.** `WineDb.Api` is still the stock
+   `Hello World!` and there is no `web/` directory. The endpoint list is in the API section below.
+   The data to design against is real: grape, country, colour, price and descriptor distributions
+   are all populated.
+2. **Work is on branch `m2-extract-wines`, eight commits ahead of `main`, not merged.** Working tree
+   clean, 104 tests green. Merge with `git checkout main && git merge --ff-only m2-extract-wines`.
+   The branch name is now a misnomer — it carries M2 *and* M3.
+3. **No further LLM spend is needed** unless the channel publishes new videos (M5's `refresh`), or
+   you re-run a pass with `--force`. Both extract commands are idempotent and skip completed work.
+4. The one thing worth doing by hand: **spot-check a few notes against the video** at
+   `youtube.com/watch?v={id}&t={StartSeconds}s` to confirm the slices land on the right wine.
 
 ### Current data state
 
 | | |
 |---|---|
 | Videos | 437, all with descriptions; 425 with transcripts (12 genuinely have no English captions) |
-| Extracted / NoWines / Failed | 255 / 180 / 2 |
-| Wines | 1,377 across 255 videos; 1,255 distinct `NormalizedKey` |
-| Field completeness | producer 1366, purchase URL 1296, vintage 1253, colour 1341, region 940, price 27 |
-| Ready for pass 2 | **1,259** wines with a `StartSeconds` *and* a transcript |
-| Tasting notes | 0 — pass 2 has not run |
+| Extracted / NoWines / Failed | 257 / 180 / **0** |
+| Wines | 1,389 across 257 videos |
+| Field completeness | producer 1366, purchase URL 1296, vintage 1253, colour 1341, region 940 |
+| Tasting notes | **1,250** wines; 1,248 with descriptors, 1,253 with a verdict |
+| Prices | 36 `Stated` (said aloud after the reveal, $23–$120), 26 `Inferred` (from the description) |
+| No notes, by reason | 69 wines on videos with no timestamp index, 49 with no transcript, 19 whose segment turned out to have nothing in it, 2 whose slice was too short to send |
+
+The 19 empty segments carry a `NotesExtractedAt` stamp with null notes, deliberately: that is what
+stops them being paid for again on every subsequent run. `--force` is the way to retry them.
 
 Red 641, White 507, Sparkling 81, Rosé 51, Orange 47, Unknown 36, Fortified 14.
 Australia 668, France 194, Italy 173, New Zealand 50, Spain 41, South Africa 36.
@@ -44,20 +48,29 @@ migration, `migrate` / `sync-videos` / `fetch-details`. Serilog to console and S
 `WineExtractionPrompt`, `WineNormalizer`, `WineLabel`, `ExtractionWriter`, `BatchCustomId`, plus
 `extract-wines` and `relabel-wines` on the CLI.
 
-**M3 groundwork — free.** `VttParser`: de-duplicates yt-dlp's rolling two-line window and slices by
-time. Measured 66.5% token saving; that comes straight off pass 2.
+**M3 — pass 2, ~$8 spent.** `VttParser` (de-duplicates yt-dlp's rolling two-line window and slices
+by time; measured 66.5% token saving, which came straight off pass 2), then
+`NotesExtractionSchema`, `NotesExtractionPrompt`, `NotesWriter`, `NotesExtractor`, the shared
+`BatchResults` helper, and `extract-notes` on the CLI. The full batch was 1,264 requests: **1,264
+applied, 0 failed, 3 minutes end to end**, estimated at $8.11 by `--dry-run`.
 
 ```
 src/WineDb.Core/Entities/        Video, Wine, BatchJob, enums
 src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser
 src/WineDb.Core/Extraction/      WineExtractionResult/Schema/Prompt, WineNormalizer, WineLabel,
-                                 ExtractionWriter, BatchCustomId
-src/WineDb.Ingest/Extraction/    WineExtractor (Anthropic SDK wrapper)
-src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, RelabelWines
+                                 ExtractionWriter, BatchCustomId,
+                                 NotesExtractionResult/Schema/Prompt, NotesWriter
+src/WineDb.Ingest/Extraction/    WineExtractor, NotesExtractor, BatchResults
+src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, ExtractNotes, RelabelWines
 tests/WineDb.Tests/Fixtures/     4 descriptions + 2 VTTs, saved verbatim from the DB
 ```
 
 Still untouched: no `web/`, no Testcontainers, and `WineDb.Api` is still the stock `Hello World!`.
+
+**Known duplication, deliberate.** `ExtractNotesCommand`'s poll-and-apply loop mirrors
+`ExtractWinesCommand`'s rather than sharing a runner — pass 1 was proven and about to be re-run for
+money, so its blast radius was kept at zero. Both passes have now completed real batches, so
+unifying them is safe whenever it next gets in the way.
 
 ### Schema deviations from the draft below
 
@@ -69,9 +82,22 @@ Still untouched: no `web/`, no Testcontainers, and `WineDb.Api` is still the sto
 - **`Wine.RawLabel` is tidied, not strictly verbatim.** Lineup numbering (`Wine #3 - `) is stripped
   and a URL-only label is replaced. See the labelling note under M2 lessons below.
 
-## Lessons from the M2 run — read before writing pass 2
+## Lessons from the two Claude passes — read before writing a third
 
-Pass 2 reuses the same batch plumbing, so these all apply again.
+Both passes share the batch plumbing, so these apply to anything that spends money next.
+
+- **Structured outputs reject `maxItems` on an array** — `"For 'array' type, property 'maxItems' is
+  not supported"`, a 400 at request time. In the batch path that would have rejected all 1,264
+  requests at submission. Express a cap in the property description and enforce it in C# instead.
+  Caught by a 5-wine, $0.05 trial run before the batch. There is a test asserting the keyword never
+  reappears in the schema.
+- **Trial on 5 real items before every batch, even after `--dry-run` passes.** `--dry-run` only
+  calls `count_tokens`, which does not validate the output schema — the request that fails is the
+  one you never sent. The trial is the only step that exercises the whole request shape.
+- **A guessed number is not a price.** The show's format is people guessing prices out loud, so the
+  notes schema makes the model classify the basis (`revealed` / `guess` / `none`) and only
+  `revealed` is written. Wine 1 of the fixture video contains "$38", "$25" and "28 bucks", all
+  guesses, and all correctly dropped. 36 prices came back genuinely revealed.
 
 - **`custom_id` must match `^[a-zA-Z0-9_-]{1,64}$`.** `desc:{videoId}` was rejected and *the whole
   batch* failed. Use `BatchCustomId.ForNotes(wineId)`, which is already written and tested.
@@ -211,28 +237,33 @@ Structured output via `output_config.format` (json_schema, `strict`-style with `
 
 ### 4. `extract-notes` — Claude pass 2 (transcript slice → notes)
 
-**Not built. This is the next deliverable.** The VTT half is done: `VttParser.Slice(vtt, start, end)`
-returns clean, de-duplicated prose for a wine's segment. Measured at ~520 tokens for a 128s segment,
-not the 1–2k originally assumed.
+**Built and run.** `VttParser.Slice(vtt, start, end)` returns clean, de-duplicated prose for a
+wine's segment; real segments average 78 seconds and ~1,330 characters, not the 1–2k tokens
+originally assumed.
 
-Work set: `Wine.StartSeconds IS NOT NULL AND Video.TranscriptVtt IS NOT NULL` — **1,259 wines**.
-Skip wines already carrying `NotesExtractedAt` unless `--force`.
+Work set: `Wine.StartSeconds IS NOT NULL AND Video.TranscriptVtt IS NOT NULL`, skipping wines that
+already carry `NotesExtractedAt` unless `--force`. Slicing happens in C# *before* anything is sent,
+so a wine whose segment is under 80 characters is skipped for free, and one over 12,000 characters
+is truncated on a word boundary — a wine that is the last entry in a sparse index otherwise inherits
+everything to the end of the video. The VTT is parsed once per video, not once per wine.
 
-Output: `{ tasting_notes, descriptors[], verdict|null, price_mentioned_aud|null }`. A stated price
-here upgrades `PriceConfidence` to `Stated`; pass 1 only ever sets `Inferred`.
+Output: `{ tasting_notes, descriptors[], verdict, price_aud, price_basis }`. `price_basis` is an
+enum — only `revealed` is written, and it upgrades `PriceConfidence` to `Stated`; pass 1 only ever
+sets `Inferred`.
 
-Two things worth knowing before writing the prompt:
+The two things the prompt had to get right, both confirmed working on real data:
 
 - **Auto-captions mangle wine names** — a real slice contains "rezlingesque gvertzy" for
-  Riesling-esque / Gewürztraminer. Pass the wine's identity (label, grape, producer) into the prompt
-  as context and tell the model the transcript spelling is unreliable, so it doesn't "correct" the
-  wine into something else.
-- **Prices are said aloud constantly.** The wine-1 slice alone contains "$38", "$25" and "28 bucks",
-  which are the tasters' *guesses* before the reveal, not the actual price. The prompt must
-  distinguish a guessed price from a stated one, or `PriceAud` will fill with nonsense.
+  Riesling-esque / Gewürztraminer. The wine's identity (label, producer, grape, vintage, region) is
+  passed in from the description and declared authoritative, so the model reads through the noise
+  instead of re-identifying the wine. It came back as "a Riesling/Gewurztraminer-like character" on
+  a wine it correctly kept as Pinot Gris, and spelled "sulurous" back as sulfurous.
+- **Prices are said aloud constantly** and are nearly all guesses. See the `price_basis` lesson
+  above.
 
-Reuse `BatchCustomId.ForNotes(wineId)`, `WineExtractor`'s batch methods, and the `BatchJob` resume
-path. Copy the `--dry-run` costing approach from `ExtractWinesCommand` verbatim.
+`NotesExtractedAt` is stamped even when the model finds nothing, so an empty segment is not paid for
+twice; a *failure* leaves it null, which is what keeps the wine in the work set. There is no notes
+error column and none is needed.
 
 ### Batching, cost, and safety
 
@@ -240,13 +271,14 @@ Backfill goes through the **Message Batches API** (50% off, results in any order
 
 Estimated one-off backfill on `claude-opus-4-8` at batch rates:
 
-| Pass | Requests | Est. cost |
-|---|---|---|
-| 1 — descriptions | 437 | ~$3.50 |
-| 2 — tasting notes | ~1,270 | ~$10.00 |
-| **Total** | | **~$13** |
+| Pass | Requests | Est. cost | Actual |
+|---|---|---|---|
+| 1 — descriptions | 437 | ~$3.50 | ~$5, in two runs (the first exhausted the balance with 2 videos left) |
+| 2 — tasting notes | ~1,270 | ~$10.00 | 1,264 requests, `--dry-run` priced it at $8.11 |
+| **Total** | | **~$13** | **~$13** |
 
-(Slightly above the ~$11 I quoted while asking — pass 2 dominates and I've since sized the per-wine segment properly. Weekly upkeep is a few cents.)
+The original $10 for pass 2 assumed 1–2k-token segments; measuring the real ones at ~78 seconds
+brought it down. Weekly upkeep is a few cents.
 
 Guard rails, given this spends real money:
 - **`--dry-run` on every extract command** prints the work set and a token/cost estimate (via `messages.count_tokens`) and exits. Run this first, every time.
@@ -302,8 +334,8 @@ docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'W
 | # | Deliverable | Verify by |
 |---|---|---|
 | ~~M1~~ | ~~compose + schema + `sync-videos` + `fetch-details`~~ | **Done 2026-07-23** — 437 `Video` rows with descriptions + VTT. No LLM spend. |
-| ~~M2~~ | ~~pass 1 + batch plumbing~~ | **Done 2026-07-23** — 1,377 wines from 255 videos, ~$5. 2 videos left `Failed` on credit exhaustion. |
-| M3 | pass 2 tasting notes | `VttParser` done and tested. **Prompt + schema + `extract-notes` command remain.** Needs credit. Spot-check notes against the video at the timestamp. |
+| ~~M2~~ | ~~pass 1 + batch plumbing~~ | **Done 2026-07-23** — 1,389 wines from 257 videos, ~$5, across two runs (the first exhausted the balance with 2 videos left). |
+| ~~M3~~ | ~~pass 2 tasting notes~~ | **Done 2026-07-23** — 1,250 wines with notes, 36 revealed prices. Batch of 1,264: all applied, none failed. Still worth spot-checking a few against the video at the timestamp. |
 | M4 | API + React UI | browse, filter, click through to YouTube. Real data now exists to design filters against. |
 | M5 | `refresh` command for new videos | run against the channel, only new videos processed |
 
@@ -321,8 +353,10 @@ dotnet run --project src/WineDb.Ingest -- extract-wines --dry-run     # cost est
 dotnet run --project src/WineDb.Ingest -- extract-wines --video ID    # single video, synchronous
 dotnet run --project src/WineDb.Ingest -- extract-wines               # >20 videos routes to batch
 dotnet run --project src/WineDb.Ingest -- relabel-wines --dry-run     # label repair, no spend
-dotnet run --project src/WineDb.Ingest -- extract-notes               # M3, not built yet
-dotnet test                                             # 87 tests, no DB or network needed
+dotnet run --project src/WineDb.Ingest -- extract-notes --dry-run     # cost estimate, no spend
+dotnet run --project src/WineDb.Ingest -- extract-notes --limit 5     # trial: read 5 notes first
+dotnet run --project src/WineDb.Ingest -- extract-notes               # >20 wines routes to batch
+dotnet test                                             # 104 tests, no DB or network needed
 cd web && npm run build && cd .. && dotnet run --project src/WineDb.Api
 ```
 
