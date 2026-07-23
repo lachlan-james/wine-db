@@ -21,7 +21,10 @@ public static class WineExtractionPrompt
         - Roughly half of these videos are educational explainers, travel vlogs or shorts with no
           wines at all. For those, return has_wine_lineup false and an empty wines array. Do not
           invent wines from prose that merely mentions grapes or regions.
-        - Take each wine's raw_label verbatim from the description. Do not tidy or reformat it.
+        - raw_label is the wine's name. When the timestamp index names the wine, use that name —
+          it is the best source. Never put a URL in raw_label, and drop lineup numbering such as
+          "Wine #3:" from the front of it. If the description identifies a wine only by product
+          URL, read the name out of the slug.
         - The product URL slug independently encodes vintage, producer and grape
           (e.g. .../products/2024-prophets-rock-pinot-gris). Use it to confirm or complete fields
           the label leaves ambiguous.

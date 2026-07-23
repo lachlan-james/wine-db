@@ -43,19 +43,26 @@ public static class ExtractionWriter
             var start = extracted.StartSeconds;
             var end = start is { } s ? TimestampIndex.ResolveEndSeconds(entries, s, video.DurationSeconds) : (int?)null;
 
+            var label = WineLabel.Resolve(extracted.RawLabel, start, entries);
+            if (WineLabel.LooksLikeUrl(label) || label.Length == 0)
+            {
+                label = WineLabel.Compose(
+                    extracted.Vintage, extracted.Producer, extracted.Grape, extracted.RawLabel);
+            }
+
             if (!existing.TryGetValue(ordinal, out var wine))
             {
                 wine = new Wine
                 {
                     VideoId = video.Id,
                     OrdinalInVideo = ordinal,
-                    RawLabel = extracted.RawLabel,
+                    RawLabel = label,
                     NormalizedKey = string.Empty
                 };
                 db.Wines.Add(wine);
             }
 
-            wine.RawLabel = extracted.RawLabel;
+            wine.RawLabel = label;
             wine.Producer = extracted.Producer;
             wine.Vintage = extracted.Vintage;
             wine.Grape = extracted.Grape;
@@ -66,7 +73,7 @@ public static class ExtractionWriter
             wine.StartSeconds = start;
             wine.EndSeconds = end;
             wine.NormalizedKey = WineNormalizer.BuildKey(
-                extracted.Producer, extracted.Vintage, extracted.Grape, extracted.RawLabel);
+                extracted.Producer, extracted.Vintage, extracted.Grape, label);
 
             // A price stated in the description is weaker evidence than one said aloud, which
             // pass 2 may upgrade to Stated.

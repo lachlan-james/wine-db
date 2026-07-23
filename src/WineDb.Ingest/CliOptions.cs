@@ -107,6 +107,7 @@ public sealed class CliOptions
               fetch-details   Fetch description + auto-caption VTT for videos missing them. No LLM spend.
               extract-wines   Pass 1: description -> wines, via the Claude API. SPENDS MONEY.
                               Always run with --dry-run first.
+              relabel-wines   Recompute wine labels from the timestamp index. No LLM spend.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.
