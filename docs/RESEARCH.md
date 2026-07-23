@@ -17,6 +17,19 @@ yt-dlp --flat-playlist --print "%(id)s|%(duration)s|%(title)s" \
   "https://www.youtube.com/channel/UCr50MoMwqZzE9BUXpJvzK5A/videos"
 ```
 
+### Titles are A/B tested — a no-op re-sync still shows changes
+
+Confirmed 2026-07-23: listing the channel twice, 3 seconds apart, returned **different titles for 5
+of the 437 videos**. YouTube serves title experiments, so `%(title)s` is not stable.
+
+```
+7DNwPf5gvtw  "Central Otago Blind Tasting: Whites vs Reds at Every Price Point"
+7DNwPf5gvtw  "Six Wines, One Region, Zero Labels – What Do You Actually Taste?"
+```
+
+Not a bug in the sync — don't chase it. `sync-videos` reporting a handful of "changed" videos on a
+re-run is expected. Never key anything on the title; the video id is the only stable identifier.
+
 ## The core insight: descriptions are semi-structured
 
 Video descriptions contain the wine lineup **and** a timestamp index. This is why the pipeline reads descriptions for wine *identity* and only uses the transcript for tasting *notes*.
@@ -103,6 +116,28 @@ yt-dlp --skip-download --write-auto-sub --sub-lang en --sub-format vtt \
   -o "%(id)s.%(ext)s" "https://www.youtube.com/watch?v=VIDEO_ID"
 ```
 
+### One invocation gets metadata and captions together
+
+What `fetch-details` actually runs. Two details worth knowing:
+
+- The **field-selection print template** `%(.{...})j` emits the whole set as a single JSON line.
+  Verified working on 2026.03.17. Much cheaper than `--dump-json`, which drags in the entire
+  formats array (~200 KB of JSON per video) for five fields.
+- `--dump-json` implies `--simulate`, which *silently suppresses subtitle writing*. If you use it
+  instead of `--print`, you must add `--no-simulate` or you get metadata and no VTT.
+
+```bash
+yt-dlp --skip-download --no-simulate --write-auto-sub --sub-lang "en.*" --sub-format vtt \
+  --print "%(.{id,title,duration,upload_date,description})j" \
+  -o "%(id)s.%(ext)s" -P "$SCRATCH" "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+`--sub-lang "en.*"` (a regex) is used rather than plain `en` because some videos carry only
+`en-orig`. When a video has both, yt-dlp writes **two identical files** — `ID.en.vtt` and
+`ID.en-orig.vtt`. Pick one; don't concatenate.
+
+`upload_date` comes back as `YYYYMMDD` with no time component, so `PublishedAt` is date-precision only.
+
 ### VTT quirk — every line appears twice
 
 yt-dlp auto-caption VTT emits a rolling two-line window: each cue repeats the previous line as plain text, then the new line with inline per-word timing markup. Raw output:
@@ -144,7 +179,8 @@ This is the reason wine *identity* is taken from the description, never the tran
 | `yt-dlp` | 2026.03.17 — **4 months stale**, warns on every run. `pip install -U yt-dlp` before backfill |
 | `ANTHROPIC_API_KEY` | **not set** |
 | `ant` CLI | **not installed** |
-| Port 1433 | free — use it for our MSSQL |
+| Port 1433 | **now taken by our own `wine-db-mssql` container** (`docker compose up -d`) |
+| `mcr.microsoft.com/mssql/server:2022-latest` | amd64 only — runs emulated on this arm64 Mac. Works; warns on every `docker compose up`. Takes ~15s to go healthy. |
 | Port 64499 | taken by an unrelated MSSQL 2022 container (`focused_archimedes`) — leave alone |
 | Seq | already running on `:5341` — free log sink, no setup needed |
 

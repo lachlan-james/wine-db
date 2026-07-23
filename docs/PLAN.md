@@ -1,22 +1,35 @@
 # Wine DB — Implementation Plan
 
-> **Status: approved, not yet implemented.** Planned 2026-07-23 in a separate session; implementation happens elsewhere.
+> **Status: M1 complete (2026-07-23). Start at M2.**
 >
 > **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Those findings cost a round of live YouTube probing to obtain and several are not guessable.
 
-## Already done (scaffolding only — no logic)
+## Already done
+
+**M1 — ingest, no LLM spend.** `docker-compose.yml` (mssql on :1433), the full schema as an EF Core
+migration, and the `migrate` / `sync-videos` / `fetch-details` verbs on `WineDb.Ingest`. Serilog logs
+to console and Seq. Run against the live channel: 437 `Video` rows with descriptions and VTT.
 
 ```
-wine-db.slnx                     .NET 10 solution (new .slnx format)
-src/WineDb.Core/                 classlib + EF Core SqlServer & Design packages. Still has stock Class1.cs
-src/WineDb.Ingest/               console app -> references Core. Stock Program.cs
-src/WineDb.Api/                  ASP.NET Core web -> references Core. Stock Program.cs
-tests/WineDb.Tests/              xunit -> references Core. Stock UnitTest1.cs
+src/WineDb.Core/Entities/        Video, Wine, BatchJob, enums
+src/WineDb.Core/WineDbContext.cs + WineDbContextFactory.cs (design-time)
+src/WineDb.Core/Migrations/      InitialSchema
+src/WineDb.Ingest/               Program.cs (config, Serilog, dispatch), CliOptions, YtDlpRunner,
+                                 Commands/SyncVideosCommand.cs, Commands/FetchDetailsCommand.cs
 ```
 
-Nothing else exists. No `docker-compose.yml`, no entities, no `DbContext`, no migrations, no CLI verbs, no `web/`, no Serilog/Anthropic/Testcontainers packages. Delete the stock `Class1.cs` / `UnitTest1.cs` when you start.
+Two deviations from the schema as drafted below, both in `Video`:
 
-**Start at M1** in the Milestones table below.
+- **`DetailsFetchedAt` / `DetailsFetchError`** — the idempotency key for `fetch-details`. Set only on
+  success, so an interrupted or failed run leaves the video in the work set, and a video with no
+  captions is not retried forever.
+- **`ListingPosition`** — position in the channel listing when first seen. `PublishedAt` is unknown
+  until `fetch-details` has run, so without this there's no "newest first" to work through.
+
+Still nothing for M2 onward: no `web/`, no Anthropic or Testcontainers packages, no tests, and
+`WineDb.Api` is still the stock `Hello World!`.
+
+**Start at M2** in the Milestones table below.
 
 ## Context
 
@@ -181,6 +194,14 @@ React + Vite + TS, hand-rolled CSS, no component library — you asked for basic
 
 Per your philosophy — integration for the flows that matter, unit for the fiddly logic.
 
+Fixtures don't need re-probing YouTube — the four shapes are already in the local DB. Pull them out
+with sqlcmd (`-y 0` is what stops it wrapping long text; it is mutually exclusive with `-h`):
+
+```bash
+docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'WineDb!Local1' -C \
+  -d WineDb -y 0 -Q "SET NOCOUNT ON; SELECT Description FROM Videos WHERE Id='7DNwPf5gvtw'"
+```
+
 **Unit** (`WineDb.Tests`), against fixtures saved from real videos:
 - VTT parser: dedup, markup strip, slice by time range.
 - Description boilerplate stripper.
@@ -196,7 +217,7 @@ Per your philosophy — integration for the flows that matter, unit for the fidd
 
 | # | Deliverable | Verify by |
 |---|---|---|
-| M1 | compose + schema + `sync-videos` + `fetch-details` | 437 `Video` rows with descriptions + VTT. **No LLM spend.** |
+| ~~M1~~ | ~~compose + schema + `sync-videos` + `fetch-details`~~ | **Done 2026-07-23** — 437 `Video` rows with descriptions + VTT. No LLM spend. |
 | M2 | pass 1 + batch plumbing | `--dry-run`, then `--limit 10`, eyeball, then full backfill |
 | M3 | pass 2 tasting notes | spot-check notes against the video at the timestamp |
 | M4 | API + React UI | browse, filter, click through to YouTube |
@@ -207,9 +228,11 @@ M1 is entirely free and de-risks the expensive part — if yt-dlp output disappo
 ## Verification (end to end)
 
 ```bash
-docker compose up -d                                    # mssql on :1433
+docker compose up -d                                    # mssql on :1433, ~15s to healthy
+dotnet run --project src/WineDb.Ingest -- migrate       # also runs automatically before every verb
 dotnet run --project src/WineDb.Ingest -- sync-videos
-dotnet run --project src/WineDb.Ingest -- fetch-details
+dotnet run --project src/WineDb.Ingest -- fetch-details --dry-run   # prints the work set
+dotnet run --project src/WineDb.Ingest -- fetch-details             # ~30 min for 437, resumable
 dotnet run --project src/WineDb.Ingest -- extract-wines --dry-run     # cost estimate, no spend
 dotnet run --project src/WineDb.Ingest -- extract-wines --limit 10    # trial
 dotnet run --project src/WineDb.Ingest -- extract-wines               # full backfill (batch)

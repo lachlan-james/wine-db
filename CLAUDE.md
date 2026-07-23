@@ -43,5 +43,7 @@ Local run only, we won't deploy this.
   must support `--dry-run` and `--limit N`; run those before any full backfill.
 - `ANTHROPIC_API_KEY` is not set locally and the `ant` CLI isn't installed. Store the key with
   `dotnet user-secrets` — never in the repo.
-- Use port **1433** for our MSSQL. Port 64499 is an unrelated MSSQL container; leave it alone.
-  Seq is already running on `:5341` and is the log sink.
+- Use port **1433** for our MSSQL (`docker compose up -d` → `wine-db-mssql`). Port 64499 is an
+  unrelated MSSQL container; leave it alone. Seq is already running on `:5341` and is the log sink.
+- Video **titles are A/B tested by YouTube** — a handful change between two listings seconds apart.
+  `sync-videos` reporting "N changed" on a no-op re-run is expected, not a bug. Key on video id only.
