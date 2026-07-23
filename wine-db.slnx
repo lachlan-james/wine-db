@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/WineDb.Api/WineDb.Api.csproj" />
+    <Project Path="src/WineDb.Core/WineDb.Core.csproj" />
+    <Project Path="src/WineDb.Ingest/WineDb.Ingest.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/WineDb.Tests/WineDb.Tests.csproj" />
+  </Folder>
+</Solution>

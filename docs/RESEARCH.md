@@ -1,0 +1,151 @@
+# Channel Research — Bottle Shock
+
+Findings from probing the real channel on 2026-07-23. **Read this before writing any parser** — it will save you re-probing YouTube, and several of these details are not guessable.
+
+## Channel identity
+
+- Handle `@bottleshock` **does not exist** (404s). Don't use it.
+- Correct channel ID: **`UCr50MoMwqZzE9BUXpJvzK5A`** (display name "Bottle Shock")
+- List URL: `https://www.youtube.com/channel/UCr50MoMwqZzE9BUXpJvzK5A/videos`
+- **437 videos** as of 2026-07-23. Mixed content: blind tastings, educational explainers, travel vlogs, shorts.
+- Beware: a search for "bottle shock" also returns `BottleShockMovie` and trailers for the 2008 film. Match on the channel ID, never the name.
+
+Command that works:
+
+```bash
+yt-dlp --flat-playlist --print "%(id)s|%(duration)s|%(title)s" \
+  "https://www.youtube.com/channel/UCr50MoMwqZzE9BUXpJvzK5A/videos"
+```
+
+## The core insight: descriptions are semi-structured
+
+Video descriptions contain the wine lineup **and** a timestamp index. This is why the pipeline reads descriptions for wine *identity* and only uses the transcript for tasting *notes*.
+
+Real example (`7DNwPf5gvtw`, "Central Otago Blind Tasting"), boilerplate elided:
+
+```
+Six bottles from Central Otago, all sitting between $52 and $95, all poured blind.
+...
+BUY THE WINES:
+Wine #1 - https://www.differentdrop.com/products/2024-prophets-rock-pinot-gris
+Wine #2 - https://www.differentdrop.com/products/2023-rippon-gewurztraminer
+Wine #3 - https://www.differentdrop.com/products/2024-felton-road-bannockburn-chardonnay
+Wine #4 - https://www.differentdrop.com/products/2022-burn-cottage-vineyard-pinot-noir
+Wine #5 - https://www.differentdrop.com/products/2023-mt-difficulty-bannockburn-pinot-noir
+Wine #6 - https://www.differentdrop.com/products/2022-la-ferme-de-sato-sous-bois-cabernet-franc
+...
+TIMESTAMPS
+00:00 - Introduction!
+00:47 - 2024 Prophet's Rock Pinot Gris
+02:55 - 2023 Rippon Gewurztraminer
+04:15 - 2024 Felton Road Bannockburn Chardonnay
+05:49 - 2022 Burn Cottage Vineyard Pinot Noir
+07:23 - 2023 Mt Difficulty Bannockburn Pinot Noir
+08:43 - 2022 La Ferme de Sato Sous Bois Cabernet Franc
+10:42 - Group Chat!
+19:53 - Wine Of The Week!
+```
+
+Note the product-URL slugs (`2024-prophets-rock-pinot-gris`) independently encode vintage + producer + grape — a useful cross-check against the timestamp label.
+
+Prices sometimes appear in the prose blurb ("all sitting between $52 and $95") and are often said aloud in the transcript. There is no explicit per-wine price field anywhere in the description.
+
+## Format is NOT consistent — this is why extraction is LLM-based
+
+Sampled 16 videos spread across the catalogue; **8 had a structured lineup, 8 had none**. Among those that do, the section headers vary:
+
+| Variant | Wines header | Timestamps header | Example video |
+|---|---|---|---|
+| Current | `BUY THE WINES:` | `TIMESTAMPS` | `7DNwPf5gvtw` |
+| Older | `Links to Wine:` | `Timestamps:` | `e5TwXrvacjs` |
+| Oldest | *(bare `Name - bit.ly/xxx` lines)* | *(none)* | `M-Uf6ROLusg` |
+| No wines | — | — | `4FkNTjzFuhQ` (a short) |
+
+The oldest format lists wines with **no timestamps at all** — those videos yield wine identity but cannot yield per-wine tasting notes. `TastingNotes` must be nullable.
+
+Older-format example (`M-Uf6ROLusg`) — no vintages, no timestamps:
+
+```
+Unico Zelo Esoterico - http://bit.ly/2YUDRFH
+Brash Higgins ZBO - http://bit.ly/2ZVCxE8
+Jauma Why Try So Hard? - http://bit.ly/2MUJoK0
+```
+
+### Suggested test fixtures
+
+Save the description + VTT for these four, they cover every shape found:
+
+| Video ID | Shape |
+|---|---|
+| `7DNwPf5gvtw` | Current format, 6 wines, full timestamps |
+| `e5TwXrvacjs` | Older format, 3 wines, `Timestamps:` variant |
+| `M-Uf6ROLusg` | Oldest format, 6 wines, **no timestamps** |
+| `4FkNTjzFuhQ` | Short, no wine lineup at all |
+
+## Description boilerplate to strip before sending to the model
+
+Every description carries a large affiliate/social block. Stripping it deterministically in C# cuts input tokens by roughly 40%. Lines/blocks to drop:
+
+- `geni.us` links (glassware affiliate list, ~6 lines under `WHAT WINE GLASSES DO WE USE?`)
+- `ko-fi.com`, `buymeacoffee.com`, `discord.gg`, `instagram.com`, `differentdrop.com/collections`
+- `Hit That Subscribe & Thumbs Up Button!`
+- The mailing address block (`Want To Send In Some Wine For Review?` / `WANNA SEND US STUFF?`)
+- The trailing hashtag wall (`#wine #barolo #burgundy ...` — 30+ tags, appended inline to the last line on older videos, so strip by regex not by line)
+
+Do **not** strip the `BUY THE WINES:` / `Links to Wine:` product URLs — those carry vintage/producer/grape.
+
+## Transcripts
+
+Auto-captions exist for all sampled videos. Manual subs are not present; `--write-auto-sub` is required.
+
+```bash
+yt-dlp --skip-download --write-auto-sub --sub-lang en --sub-format vtt \
+  -o "%(id)s.%(ext)s" "https://www.youtube.com/watch?v=VIDEO_ID"
+```
+
+### VTT quirk — every line appears twice
+
+yt-dlp auto-caption VTT emits a rolling two-line window: each cue repeats the previous line as plain text, then the new line with inline per-word timing markup. Raw output:
+
+```
+WEBVTT
+Kind: captions
+Language: en
+
+00:00:00.160 --> 00:00:02.550 align:start position:0%
+ 
+Look,<00:00:00.640><c> blind</c><00:00:00.960><c> tasting</c><00:00:01.360><c> wine</c><00:00:01.760><c> is,</c><00:00:02.159><c> let's</c><00:00:02.399><c> be</c>
+
+00:00:02.550 --> 00:00:02.560 align:start position:0%
+Look, blind tasting wine is, let's be
+```
+
+The parser must: strip `<timestamp>` and `<c>` markup, drop the `align:`/`position:` cue settings, and **de-duplicate consecutive repeated lines**. A naive read roughly doubles token count.
+
+A 20-minute video is ~1,220 cues / ~7,900 words after cleaning (≈11k tokens) — hence slicing by timestamp rather than sending the whole thing.
+
+### Caption quality is poor on wine terms
+
+Real transcribed text from `7DNwPf5gvtw`:
+
+> "Sort of **rezlingesque gvertzy** uh kind of vibe" (Riesling-esque, Gewürztraminer)
+> "beautiful **sulurous** nose" (sulfurous)
+> "almost like a sour **sobie**" (sorbet?)
+
+This is the reason wine *identity* is taken from the description, never the transcript. The transcript is only asked for tasting descriptors, where phonetic noise matters much less.
+
+## Local environment (as of 2026-07-23)
+
+| Thing | State |
+|---|---|
+| `dotnet` | 10.0.107 |
+| `node` | v22.21.1 |
+| `docker` | 29.4.0 |
+| `yt-dlp` | 2026.03.17 — **4 months stale**, warns on every run. `pip install -U yt-dlp` before backfill |
+| `ANTHROPIC_API_KEY` | **not set** |
+| `ant` CLI | **not installed** |
+| Port 1433 | free — use it for our MSSQL |
+| Port 64499 | taken by an unrelated MSSQL 2022 container (`focused_archimedes`) — leave alone |
+| Seq | already running on `:5341` — free log sink, no setup needed |
+
+`yt-dlp` also warns `no impersonate target is available` on subtitle downloads. Harmless in testing, but if fetches start failing, see https://github.com/yt-dlp/yt-dlp#impersonation
