@@ -262,4 +262,5 @@ public sealed record PricingSettings(
     double InputPerMillionUsd,
     double OutputPerMillionUsd,
     double BatchDiscount,
-    int EstimatedOutputTokensPerVideo);
+    int EstimatedOutputTokensPerVideo,
+    int EstimatedOutputTokensPerNote);

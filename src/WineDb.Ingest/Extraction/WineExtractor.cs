@@ -111,17 +111,15 @@ public sealed class WineExtractor(AnthropicClient client, ExtractionSettings set
         return NormalizeStatus(batch.ProcessingStatus.ToString());
     }
 
-    /// <summary>ProcessingStatus stringifies to its raw JSON form — quotes included — so a naive
-    /// comparison against "ended" never matches and the poller spins forever. Strip them.</summary>
-    public static string NormalizeStatus(string? raw) =>
-        string.IsNullOrWhiteSpace(raw) ? "unknown" : raw.Trim().Trim('"').ToLowerInvariant();
+    /// <inheritdoc cref="BatchResults.NormalizeStatus"/>
+    public static string NormalizeStatus(string? raw) => BatchResults.NormalizeStatus(raw);
 
     public async IAsyncEnumerable<BatchResultEntry> StreamResultsAsync(
         string batchId, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
     {
         await foreach (var item in client.Messages.Batches.ResultsStreaming(batchId, cancellationToken: ct))
         {
-            yield return ToEntry(item);
+            yield return BatchResults.ToEntry(item);
         }
     }
 
@@ -129,46 +127,8 @@ public sealed class WineExtractor(AnthropicClient client, ExtractionSettings set
         JsonSerializer.Deserialize<WineExtractionResult>(json)
         ?? throw new InvalidOperationException("Model returned no parseable extraction result.");
 
-    private static BatchResultEntry ToEntry(MessageBatchIndividualResponse item)
-    {
-        var customId = item.CustomID;
-
-        if (item.Result.Value is MessageBatchSucceededResult succeeded)
-        {
-            try
-            {
-                return new BatchResultEntry(
-                    customId, ExtractText(succeeded.Message.Content.Select(b => b.Value)), null);
-            }
-            catch (Exception ex)
-            {
-                return new BatchResultEntry(customId, null, ex.Message);
-            }
-        }
-
-        return new BatchResultEntry(customId, null, DescribeFailure(item.Result.Value));
-    }
-
-    private static string DescribeFailure(object? result) => result switch
-    {
-        MessageBatchErroredResult errored => $"errored: {errored.Error}",
-        MessageBatchCanceledResult => "canceled",
-        MessageBatchExpiredResult => "expired (resubmit)",
-        _ => "unknown batch result type"
-    };
-
-    public static string ExtractText(IEnumerable<object?> blocks)
-    {
-        var text = string.Concat(blocks.OfType<TextBlock>().Select(b => b.Text));
-
-        return text.Length > 0
-            ? text
-            : throw new InvalidOperationException("Model response contained no text block.");
-    }
+    public static string ExtractText(IEnumerable<object?> blocks) => BatchResults.ExtractText(blocks);
 }
-
-/// <summary>One batch result, flattened to the two outcomes the caller cares about.</summary>
-public sealed record BatchResultEntry(string CustomId, string? Text, string? Error);
 
 public sealed record ExtractionSettings(string Model, int MaxTokens, Effort Effort)
 {

@@ -107,11 +107,13 @@ public sealed class CliOptions
               fetch-details   Fetch description + auto-caption VTT for videos missing them. No LLM spend.
               extract-wines   Pass 1: description -> wines, via the Claude API. SPENDS MONEY.
                               Always run with --dry-run first.
+              extract-notes   Pass 2: transcript slice -> tasting notes, via the Claude API. SPENDS MONEY.
+                              Always run with --dry-run first.
               relabel-wines   Recompute wine labels from the timestamp index. No LLM spend.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.
-              --limit N       Process at most N items.
+              --limit N       Process at most N items (videos, or wines for extract-notes).
               --force         Redo work already marked done.
               --video ID      Restrict the work set to one YouTube video id.
             """);
