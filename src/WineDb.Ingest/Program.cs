@@ -1,3 +1,4 @@
+using Anthropic;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Serilog;
@@ -5,6 +6,7 @@ using Serilog.Events;
 using WineDb.Core;
 using WineDb.Ingest;
 using WineDb.Ingest.Commands;
+using WineDb.Ingest.Extraction;
 
 var opts = CliOptions.Parse(args);
 if (opts is null)
@@ -66,6 +68,8 @@ try
         "migrate" => 0, // The migration step above is the whole command.
         "sync-videos" => await SyncVideosCommand.RunAsync(db, ytDlp, channelId, opts, cts.Token),
         "fetch-details" => await FetchDetailsCommand.RunAsync(db, ytDlp, delayMs, opts, cts.Token),
+        "extract-wines" => await ExtractWinesCommand.RunAsync(
+            db, BuildExtractor(config), BuildPricing(config), opts, cts.Token),
         _ => Unknown(opts.Command)
     };
 }
@@ -90,3 +94,28 @@ static int Unknown(string command)
     CliOptions.PrintUsage();
     return 2;
 }
+
+static WineExtractor BuildExtractor(IConfiguration config)
+{
+    // user-secrets first (that's where the key lives), then ANTHROPIC_API_KEY, which the SDK also
+    // reads on its own.
+    var apiKey = config["Anthropic:ApiKey"]
+                 ?? Environment.GetEnvironmentVariable("ANTHROPIC_API_KEY")
+                 ?? throw new InvalidOperationException(
+                     "No Anthropic API key. Set it with: dotnet user-secrets set \"Anthropic:ApiKey\" "
+                     + "\"sk-ant-...\" --project src/WineDb.Ingest");
+
+    var settings = ExtractionSettings.FromConfiguration(
+        config["Anthropic:Model"],
+        config["Anthropic:Effort"],
+        int.TryParse(config["Anthropic:MaxTokens"], out var maxTokens) ? maxTokens : null);
+
+    return new WineExtractor(new AnthropicClient { ApiKey = apiKey }, settings);
+}
+
+static PricingSettings BuildPricing(IConfiguration config) =>
+    new(
+        double.TryParse(config["Pricing:InputPerMillionUsd"], out var input) ? input : 5.00,
+        double.TryParse(config["Pricing:OutputPerMillionUsd"], out var output) ? output : 25.00,
+        double.TryParse(config["Pricing:BatchDiscount"], out var discount) ? discount : 0.50,
+        int.TryParse(config["Pricing:EstimatedOutputTokensPerVideo"], out var est) ? est : 700);

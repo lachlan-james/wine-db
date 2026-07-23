@@ -105,6 +105,8 @@ public sealed class CliOptions
               migrate         Apply pending EF Core migrations and exit.
               sync-videos     List the channel via yt-dlp and upsert Video rows. No LLM spend.
               fetch-details   Fetch description + auto-caption VTT for videos missing them. No LLM spend.
+              extract-wines   Pass 1: description -> wines, via the Claude API. SPENDS MONEY.
+                              Always run with --dry-run first.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.
