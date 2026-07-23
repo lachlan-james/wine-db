@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="Fixtures\**\*.txt">
+    <Content Include="Fixtures\**\*.txt;Fixtures\**\*.vtt">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>

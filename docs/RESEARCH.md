@@ -176,7 +176,11 @@ Look,<00:00:00.640><c> blind</c><00:00:00.960><c> tasting</c><00:00:01.360><c> w
 Look, blind tasting wine is, let's be
 ```
 
-The parser must: strip `<timestamp>` and `<c>` markup, drop the `align:`/`position:` cue settings, and **de-duplicate consecutive repeated lines**. A naive read roughly doubles token count.
+The parser must: strip `<timestamp>` and `<c>` markup, drop the `align:`/`position:` cue settings, and **de-duplicate consecutive repeated lines**.
+
+**Measured on `7DNwPf5gvtw`:** stripping markup but keeping every line gives 10,723 chars; de-duplicating gives 3,587 — a **66.5% saving**, better than the "roughly doubles" estimate above, because the naive read also picks up the 10 ms filler cues. That saving comes straight off pass 2, the expensive pass.
+
+The rule that makes de-duplication easy: within a cue, the *new* line is the one carrying inline word timings, and any plain line is carry-over from the previous cue. Tracking the last emitted line and skipping anything identical handles it without needing to detect markup at all.
 
 A 20-minute video is ~1,220 cues / ~7,900 words after cleaning (≈11k tokens) — hence slicing by timestamp rather than sending the whole thing.
 
