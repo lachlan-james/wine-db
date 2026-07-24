@@ -1,0 +1,83 @@
+using WineDb.Core.Entities;
+
+namespace WineDb.Api;
+
+public record WineFilter(
+    string? Search = null,
+    WineColour? Colour = null,
+    string? Grape = null,
+    string? Country = null,
+    string? Region = null,
+    decimal? MinPrice = null,
+    decimal? MaxPrice = null,
+    bool? HasNotes = null);
+
+/// <summary>Filtering and sorting for the wine list. Pure <see cref="IQueryable"/> composition so it
+/// runs in SQL Server against the real DB and against a list in tests.</summary>
+public static class WineQuery
+{
+    public const int DefaultPageSize = 50;
+    public const int MaxPageSize = 200;
+
+    public static WineFilter ParseFilter(
+        string? search, string? colour, string? grape, string? country, string? region,
+        decimal? minPrice, decimal? maxPrice, bool? hasNotes) => new(
+            Search: string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
+            Colour: Enum.TryParse<WineColour>(colour, ignoreCase: true, out var c) ? c : null,
+            Grape: string.IsNullOrWhiteSpace(grape) ? null : grape.Trim(),
+            Country: string.IsNullOrWhiteSpace(country) ? null : country.Trim(),
+            Region: string.IsNullOrWhiteSpace(region) ? null : region.Trim(),
+            MinPrice: minPrice,
+            MaxPrice: maxPrice,
+            HasNotes: hasNotes);
+
+    public static IQueryable<Wine> Apply(IQueryable<Wine> q, WineFilter f)
+    {
+        if (f.Search is { } s)
+        {
+            // One box over label, provenance and the notes themselves — "lychee" should find the wine.
+            q = q.Where(w =>
+                w.RawLabel.Contains(s)
+                || (w.Producer != null && w.Producer.Contains(s))
+                || (w.Grape != null && w.Grape.Contains(s))
+                || (w.Region != null && w.Region.Contains(s))
+                || (w.Country != null && w.Country.Contains(s))
+                || (w.TastingNotes != null && w.TastingNotes.Contains(s))
+                || (w.Descriptors != null && w.Descriptors.Contains(s)));
+        }
+
+        if (f.Colour is { } colour) q = q.Where(w => w.Colour == colour);
+        if (f.Grape is { } grape) q = q.Where(w => w.Grape == grape);
+        if (f.Country is { } country) q = q.Where(w => w.Country == country);
+        if (f.Region is { } region) q = q.Where(w => w.Region == region);
+
+        // A price filter implies "has a price" — a null-priced wine is not a $0 wine.
+        if (f.MinPrice is { } min) q = q.Where(w => w.PriceAud != null && w.PriceAud >= min);
+        if (f.MaxPrice is { } max) q = q.Where(w => w.PriceAud != null && w.PriceAud <= max);
+
+        if (f.HasNotes is true) q = q.Where(w => w.TastingNotes != null);
+        if (f.HasNotes is false) q = q.Where(w => w.TastingNotes == null);
+
+        return q;
+    }
+
+    /// <summary>Unknown sort keys fall back to <c>recent</c> rather than 400-ing — this is a browse UI.
+    /// Every sort ends on Id so paging is stable when the primary key ties.</summary>
+    public static IQueryable<Wine> Sort(IQueryable<Wine> q, string? sort) => sort?.ToLowerInvariant() switch
+    {
+        "oldest" => q.OrderBy(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
+        "label" => q.OrderBy(w => w.RawLabel).ThenBy(w => w.Id),
+        "vintage" => q.OrderBy(w => w.Vintage == null).ThenByDescending(w => w.Vintage).ThenBy(w => w.Id),
+        "price" => q.OrderBy(w => w.PriceAud == null).ThenBy(w => w.PriceAud).ThenBy(w => w.Id),
+        "price-desc" => q.OrderBy(w => w.PriceAud == null).ThenByDescending(w => w.PriceAud).ThenBy(w => w.Id),
+        _ => q.OrderByDescending(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
+    };
+
+    public static (int Page, int PageSize) ClampPaging(int? page, int? pageSize) =>
+        (Math.Max(1, page ?? 1), Math.Clamp(pageSize ?? DefaultPageSize, 1, MaxPageSize));
+
+    /// <summary>A <c>NormalizedKey</c> is <c>producer|vintage|grape</c>. With both vintage and grape
+    /// missing it degenerates to the producer alone and would group six unrelated wines together,
+    /// so cross-video grouping is only offered when the key carries something beyond the producer.</summary>
+    public static bool IsGroupableKey(Wine w) => w.Vintage != null || !string.IsNullOrEmpty(w.Grape);
+}

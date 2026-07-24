@@ -1,25 +1,33 @@
 # Wine DB — Implementation Plan
 
-> **Status: M1, M2 and M3 complete (2026-07-23). The data pipeline is finished. Start at M4 — the API and UI.**
+> **Status: M1–M4 complete (2026-07-24). Pipeline, API and UI all done. Only M5 (`refresh`) is left.**
 >
 > **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Several findings there cost live probing or a failed run to obtain and are not guessable.
 
 ## Start here (next session)
 
-**Both Claude passes are done and the data is in the database.** 437 videos, 1,389 wines, 1,250 of
-them carrying tasting notes. Roughly $13 spent in total, as forecast.
+**Everything but M5 is done.** 437 videos, 1,389 wines, 1,250 with tasting notes, ~$13 spent in
+total as forecast. The API and UI are built and running against that data. 119 tests green.
 
-1. **Next deliverable is M4 — the API and the React UI.** `WineDb.Api` is still the stock
-   `Hello World!` and there is no `web/` directory. The endpoint list is in the API section below.
-   The data to design against is real: grape, country, colour, price and descriptor distributions
-   are all populated.
-2. **Work is on branch `m2-extract-wines`, eight commits ahead of `main`, not merged.** Working tree
-   clean, 104 tests green. Merge with `git checkout main && git merge --ff-only m2-extract-wines`.
-   The branch name is now a misnomer — it carries M2 *and* M3.
-3. **No further LLM spend is needed** unless the channel publishes new videos (M5's `refresh`), or
-   you re-run a pass with `--force`. Both extract commands are idempotent and skip completed work.
-4. The one thing worth doing by hand: **spot-check a few notes against the video** at
-   `youtube.com/watch?v={id}&t={StartSeconds}s` to confirm the slices land on the right wine.
+### Running it
+
+```bash
+docker compose up -d                                   # mssql on :1433
+dotnet run --project src/WineDb.Api --urls http://localhost:5180
+# → http://localhost:5180 serves the API and the built SPA from one process
+```
+
+For UI work, `cd web && npm run dev` gives HMR on :5173 with `/api` proxied to :5180.
+`npm run build` writes into `src/WineDb.Api/wwwroot/`, which is gitignored — the API serves whatever
+is there, and works fine with nothing there at all.
+
+1. **Next deliverable is M5** — a `refresh` command that picks up new videos and runs both passes
+   over only those. Everything it needs already exists; it is `sync-videos` + `fetch-details` +
+   the two extract commands chained, relying on their existing skip-completed behaviour.
+2. **No further LLM spend is needed** unless the channel publishes new videos, or you re-run a pass
+   with `--force`. Both extract commands are idempotent and skip completed work.
+3. **Note-to-wine slice alignment has been verified** (2026-07-24) — see the M4 notes below. That
+   was the last open question hanging over the data.
 
 ### Current data state
 
@@ -54,7 +62,12 @@ by time; measured 66.5% token saving, which came straight off pass 2), then
 `BatchResults` helper, and `extract-notes` on the CLI. The full batch was 1,264 requests: **1,264
 applied, 0 failed, 3 minutes end to end**, estimated at $8.11 by `--dry-run`.
 
+**M4 — API and UI, no LLM spend.** Minimal API over the finished data plus a React/Vite SPA that the
+API serves from `wwwroot`, so it is one `dotnet run`. See "M4 as built" below for the deviations.
+
 ```
+src/WineDb.Api/                  Program, WineEndpoints, WineQuery, Dtos
+web/src/                         App, Filters, WineTable, WineDetail, api.ts, styles.css
 src/WineDb.Core/Entities/        Video, Wine, BatchJob, enums
 src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser
 src/WineDb.Core/Extraction/      WineExtractionResult/Schema/Prompt, WineNormalizer, WineLabel,
@@ -65,7 +78,33 @@ src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, Extract
 tests/WineDb.Tests/Fixtures/     4 descriptions + 2 VTTs, saved verbatim from the DB
 ```
 
-Still untouched: no `web/`, no Testcontainers, and `WineDb.Api` is still the stock `Hello World!`.
+Still untouched: no Testcontainers — the test suite is still all unit tests, and the API's query
+logic is tested the same way (see below).
+
+### M4 as built — deviations from the design further down
+
+- **The list is not grouped by `NormalizedKey`.** The design said it would be. In the real data only
+  122 of 1,389 rows are duplicates (1,267 distinct keys), and the key degenerates badly: with no
+  vintage and no grape it collapses to the producer alone, so `unico zelo||` groups six unrelated
+  wines. Grouping would have cost query complexity and merged wines that are not the same wine.
+  Instead the list is flat and the *detail* page offers "Also tasted in" — only when the key carries
+  a vintage or a grape (`WineQuery.IsGroupableKey`).
+- **Facet ordering happens in memory.** EF cannot translate `ORDER BY` over a projected aggregate,
+  which 500s the endpoint at runtime rather than failing to compile. The `GROUP BY` still runs in
+  SQL; only the sort of a few hundred rows is client-side.
+- **Search is case-insensitive because of the database collation, not the expression.** `Contains`
+  is ordinal in LINQ-to-objects, so the unit-test fixtures are lowercase; verified against the live
+  DB that `lychee`/`Lychee`/`LYCHEE` all return the same 10 rows.
+- **A price filter means "has a price".** Only 62 of 1,389 wines have one at all, so a null price is
+  excluded rather than treated as $0 — and the filter UI says so, or an empty result looks like a bug.
+- **The selected wine lives in the URL hash** (`#/wine/885`), so a bottle worth buying can be
+  bookmarked. `replaceState`, not `pushState` — browsing shouldn't bury the back button.
+- **`WineQuery` is pure `IQueryable` composition**, so the exact expressions EF translates to SQL are
+  unit-tested against a list, with no Testcontainers and no database. 15 tests, `WineQueryTests`.
+- **Slice alignment verified.** For the 373 wines with a distinctive grape and a neighbour either
+  side, the grape token appears in the wine's *own* notes 77 times vs 21/24 in the next/previous
+  wine's — ~3.5x in the right direction, no skew either way. Manual check of `7DNwPf5gvtw` agreed.
+  The notes are attached to the right bottles.
 
 **Known duplication, deliberate.** `ExtractNotesCommand`'s poll-and-apply loop mirrors
 `ExtractWinesCommand`'s rather than sharing a runner — pass 1 was proven and about to be re-run for
@@ -336,7 +375,7 @@ docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'W
 | ~~M1~~ | ~~compose + schema + `sync-videos` + `fetch-details`~~ | **Done 2026-07-23** — 437 `Video` rows with descriptions + VTT. No LLM spend. |
 | ~~M2~~ | ~~pass 1 + batch plumbing~~ | **Done 2026-07-23** — 1,389 wines from 257 videos, ~$5, across two runs (the first exhausted the balance with 2 videos left). |
 | ~~M3~~ | ~~pass 2 tasting notes~~ | **Done 2026-07-23** — 1,250 wines with notes, 36 revealed prices. Batch of 1,264: all applied, none failed. Still worth spot-checking a few against the video at the timestamp. |
-| M4 | API + React UI | browse, filter, click through to YouTube. Real data now exists to design filters against. |
+| ~~M4~~ | ~~API + React UI~~ | **Done 2026-07-24** — browse, filter, search notes, click through to the exact moment on YouTube. One `dotnet run` serves both. No LLM spend. |
 | M5 | `refresh` command for new videos | run against the channel, only new videos processed |
 
 M1 is entirely free and de-risks the expensive part — if yt-dlp output disappoints, we find out before spending anything.

@@ -58,4 +58,11 @@ Local run only, we won't deploy this.
   validates the output schema. Trial 5 real items first. That caught an unsupported `maxItems`
   keyword that would have rejected all 1,264 pass 2 requests at submission.
 - **The data pipeline is finished.** 1,389 wines, 1,250 with tasting notes, 36 with a price actually
-  said aloud. Next up is M4 — the API and the React UI. No further LLM spend is needed.
+  said aloud. No further LLM spend is needed. Note-to-wine slice alignment is verified correct.
+- **M4 is done too — the API and UI exist.** `dotnet run --project src/WineDb.Api --urls
+  http://localhost:5180` serves both. For UI work, `cd web && npm run dev` (:5173, proxies `/api`).
+  `npm run build` writes into `src/WineDb.Api/wwwroot/`, which is **gitignored** — don't commit it,
+  and don't be surprised when a fresh clone has no SPA. Only M5 (`refresh`) is left.
+- **EF cannot translate `ORDER BY` over a projected aggregate.** It compiles and then 500s at
+  runtime. Group in SQL, sort the (small) facet lists in memory — `/api/facets` learned this the
+  hard way.

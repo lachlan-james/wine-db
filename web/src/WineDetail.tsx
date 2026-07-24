@@ -1,0 +1,90 @@
+import type { WineDetail as Wine } from './api'
+
+interface Props {
+  wine: Wine | null
+  loading: boolean
+  onClose: () => void
+  onSelect: (id: number) => void
+}
+
+function timestamp(seconds: number | null): string {
+  if (seconds == null) return ''
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
+  return (
+    <section className="detail" aria-live="polite">
+      <button className="close" onClick={onClose} aria-label="Close">×</button>
+
+      {loading && !wine && <p className="muted">Loading…</p>}
+
+      {wine && (
+        <>
+          <header>
+            <h2>{wine.rawLabel}</h2>
+            <p className="meta">
+              <span className={`swatch ${wine.colour.toLowerCase()}`} title={wine.colour} />
+              {[wine.colour, wine.grape, wine.region, wine.country].filter(Boolean).join(' · ')}
+            </p>
+            {wine.priceAud != null && (
+              <p className="price">
+                ${wine.priceAud.toFixed(2)}
+                <span className="muted"> {wine.priceConfidence === 'Stated' ? 'said on the video' : 'from the description'}</span>
+              </p>
+            )}
+          </header>
+
+          {/* The payoff of storing timestamps: one click to the moment it is poured. */}
+          {wine.watchUrl && (
+            <a className="watch" href={wine.watchUrl} target="_blank" rel="noreferrer">
+              ▶ Watch this bit <span className="muted">({timestamp(wine.startSeconds)})</span>
+            </a>
+          )}
+
+          {wine.tastingNotes ? (
+            <>
+              <h3>Tasting notes</h3>
+              <p className="notes">{wine.tastingNotes}</p>
+              {wine.descriptors.length > 0 && (
+                <ul className="chips">
+                  {wine.descriptors.map(d => <li key={d}>{d}</li>)}
+                </ul>
+              )}
+              {wine.verdict && <p className="verdict">{wine.verdict}</p>}
+            </>
+          ) : (
+            <p className="muted">No tasting notes — this video had no usable transcript slice for the wine.</p>
+          )}
+
+          {wine.purchaseUrl && (
+            <a className="buy" href={wine.purchaseUrl} target="_blank" rel="noreferrer">Where to buy ↗</a>
+          )}
+
+          <h3>Episode</h3>
+          <p>
+            <a href={wine.videoUrl} target="_blank" rel="noreferrer">{wine.videoTitle}</a>
+            {wine.publishedAt && (
+              <span className="muted"> · {new Date(wine.publishedAt).toLocaleDateString()}</span>
+            )}
+          </p>
+
+          {wine.alsoTastedIn.length > 0 && (
+            <>
+              <h3>Also tasted in</h3>
+              <ul className="mentions">
+                {wine.alsoTastedIn.map(m => (
+                  <li key={m.id}>
+                    <button className="link" onClick={() => onSelect(m.id)}>{m.videoTitle}</button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  )
+}

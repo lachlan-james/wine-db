@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\WineDb.Api\WineDb.Api.csproj" />
     <ProjectReference Include="..\..\src\WineDb.Core\WineDb.Core.csproj" />
     <ProjectReference Include="..\..\src\WineDb.Ingest\WineDb.Ingest.csproj" />
   </ItemGroup>
