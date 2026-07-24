@@ -12,14 +12,19 @@ total as forecast. The API and UI are built and running against that data. 119 t
 ### Running it
 
 ```bash
-docker compose up -d                                   # mssql on :1433
-dotnet run --project src/WineDb.Api --urls http://localhost:5180
-# → http://localhost:5180 serves the API and the built SPA from one process
+./scripts/run-local.sh          # mssql + build the SPA + serve everything on :5180
+./scripts/run-local.sh --dev    # API on :5180, Vite with HMR on :5173
+./scripts/import-wines.sh       # dry run of the full ingest: what's new, what it would cost
+./scripts/import-wines.sh --apply
 ```
 
-For UI work, `cd web && npm run dev` gives HMR on :5173 with `/api` proxied to :5180.
-`npm run build` writes into `src/WineDb.Api/wwwroot/`, which is gitignored — the API serves whatever
-is there, and works fine with nothing there at all.
+Both scripts start `wine-db-mssql` if it isn't up and wait for it to report healthy.
+`import-wines.sh` chains sync-videos → fetch-details → extract-wines → extract-notes; it is
+**dry-run by default**, and even with `--apply` it shows the cost estimate and asks before each of
+the two paid steps. `--limit N`, `--video ID` and `--force` pass straight through to the CLI.
+
+Underneath, `npm run build` writes into `src/WineDb.Api/wwwroot/`, which is gitignored — the API
+serves whatever is there and works fine with nothing there at all.
 
 1. **Next deliverable is M5** — a `refresh` command that picks up new videos and runs both passes
    over only those. Everything it needs already exists; it is `sync-videos` + `fetch-details` +
