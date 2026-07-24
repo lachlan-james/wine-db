@@ -119,6 +119,19 @@ logic is tested the same way (see below).
   Regional synonyms are deliberately *not* merged — Shiraz and Syrah, Pinot Gris and Pinot Grigio
   stay apart, because on this channel the name carries the style. Accent variants of the same name
   do merge ("Aligote" -> "Aligoté").
+- **The list paginates on ids, then fetches those rows by key** — two queries, not one. Selecting the
+  row data and sorting it in one statement makes SQL Server carry every wide `nvarchar` column
+  through the sort and size the memory grant for it: **9 MB requested against a 5 MB workspace**, so
+  the query sat in `RESOURCE_SEMAPHORE` for **25 seconds** before running with a minimum grant. CPU
+  time for that same query was 29 ms and logical reads were 675 — it was pure waiting. Sorting ids
+  alone needs a trivial grant. 25.1s → 0.16s.
+- **The list projects, it does not `Include`.** `Include(w => w.Video)` selects every Video column,
+  and one of them is `TranscriptVtt` — the entire auto-caption file, shipped on every list request
+  and dragged through the sort. `Dto.ToRows` selects the fifteen columns a row displays.
+- **A client abort is a 499, not a 500.** The UI cancels in-flight requests on every keystroke, and
+  SqlClient reports the cancelled command as a `SqlException` ("Operation cancelled by user"), not an
+  `OperationCanceledException` — so both are caught, and only when `RequestAborted` is set, leaving
+  genuine failures as 500s. Without this every filter change logged a stack trace.
 - **`WineQuery` is pure `IQueryable` composition**, so the exact expressions EF translates to SQL are
   unit-tested against a list, with no Testcontainers and no database. 15 tests, `WineQueryTests`.
 - **Slice alignment verified.** For the 373 wines with a distinctive grape and a neighbour either

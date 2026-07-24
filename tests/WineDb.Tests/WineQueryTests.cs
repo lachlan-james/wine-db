@@ -129,9 +129,9 @@ public class WineQueryTests
     public void Grouping_is_refused_when_the_key_is_only_a_producer()
     {
         // "unico zelo||" groups six unrelated wines; without vintage or grape the key means nothing.
-        Assert.False(WineQuery.IsGroupableKey(W(1)));
-        Assert.True(WineQuery.IsGroupableKey(W(2, vintage: 2022)));
-        Assert.True(WineQuery.IsGroupableKey(W(3, grape: "Shiraz")));
+        Assert.False(WineQuery.IsGroupableKey(vintage: null, grape: null));
+        Assert.True(WineQuery.IsGroupableKey(vintage: 2022, grape: null));
+        Assert.True(WineQuery.IsGroupableKey(vintage: null, grape: "Shiraz"));
     }
 
     [Fact]

@@ -83,5 +83,6 @@ public static class WineQuery
     /// <summary>A <c>NormalizedKey</c> is <c>producer|vintage|grape</c>. With both vintage and grape
     /// missing it degenerates to the producer alone and would group six unrelated wines together,
     /// so cross-video grouping is only offered when the key carries something beyond the producer.</summary>
-    public static bool IsGroupableKey(Wine w) => w.Vintage != null || !string.IsNullOrEmpty(w.Grape);
+    public static bool IsGroupableKey(int? vintage, string? grape) =>
+        vintage != null || !string.IsNullOrEmpty(grape);
 }

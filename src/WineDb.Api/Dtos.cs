@@ -78,6 +78,30 @@ public record VideoDetail(
     string Url,
     IReadOnlyList<WineListItem> Wines);
 
+/// <summary>The columns a list row actually needs, pulled straight out of SQL.
+///
+/// Exists because <c>Include(w =&gt; w.Video)</c> selects every Video column, and one of them is
+/// <c>TranscriptVtt</c> — the whole auto-caption file. SQL Server then carries that LOB through the
+/// <c>ORDER BY ... OFFSET/FETCH</c> over all 1,389 joined rows, which measured 25.1 seconds for a
+/// single page. Projecting the two fields the row displays takes it to milliseconds.</summary>
+public record WineRow(
+    int Id,
+    string RawLabel,
+    string? Producer,
+    string? Grape,
+    List<string> Grapes,
+    string? Region,
+    string? Country,
+    int? Vintage,
+    WineColour Colour,
+    decimal? PriceAud,
+    PriceConfidence PriceConfidence,
+    bool HasNotes,
+    string VideoId,
+    string VideoTitle,
+    DateTime? PublishedAt,
+    int? StartSeconds);
+
 public static class Dto
 {
     /// <summary>The payoff of storing timestamps: one click to the moment the wine is poured.</summary>
@@ -100,22 +124,43 @@ public static class Dto
         }
     }
 
-    public static WineListItem ToListItem(Wine w) => new(
-        w.Id,
-        w.RawLabel,
-        w.Producer,
-        w.Grape,
-        w.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
-        w.Region,
-        w.Country,
-        w.Vintage,
-        w.Colour.ToString(),
-        w.PriceAud,
-        w.PriceConfidence.ToString(),
-        w.TastingNotes != null,
-        w.VideoId,
-        w.Video?.Title ?? "",
-        w.Video?.PublishedAt,
-        w.StartSeconds,
-        WatchUrl(w.VideoId, w.StartSeconds));
+    /// <summary>Projection every list row must go through. Selects only the columns the row shows —
+    /// see <see cref="WineRow"/> for why that matters.</summary>
+    public static IQueryable<WineRow> ToRows(IQueryable<Wine> wines) =>
+        wines.Select(w => new WineRow(
+            w.Id,
+            w.RawLabel,
+            w.Producer,
+            w.Grape,
+            w.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
+            w.Region,
+            w.Country,
+            w.Vintage,
+            w.Colour,
+            w.PriceAud,
+            w.PriceConfidence,
+            w.TastingNotes != null,
+            w.VideoId,
+            w.Video!.Title,
+            w.Video.PublishedAt,
+            w.StartSeconds));
+
+    public static WineListItem ToListItem(WineRow r) => new(
+        r.Id,
+        r.RawLabel,
+        r.Producer,
+        r.Grape,
+        r.Grapes,
+        r.Region,
+        r.Country,
+        r.Vintage,
+        r.Colour.ToString(),
+        r.PriceAud,
+        r.PriceConfidence.ToString(),
+        r.HasNotes,
+        r.VideoId,
+        r.VideoTitle,
+        r.PublishedAt,
+        r.StartSeconds,
+        WatchUrl(r.VideoId, r.StartSeconds));
 }

@@ -22,42 +22,62 @@ public static class WineEndpoints
             var q = WineQuery.Apply(db.Wines.AsNoTracking(), filter);
             var total = await q.CountAsync(ct);
 
-            var items = await WineQuery.Sort(q, sort)
-                .Include(w => w.Video)
-                .Include(w => w.Grapes)
+            // Paginate on ids first, then fetch those rows by key.
+            //
+            // Selecting the row data and sorting it in one statement makes SQL Server carry every
+            // wide nvarchar column through the sort, and it sizes the memory grant accordingly: 9 MB
+            // requested against a 5 MB workspace, so the query sat in RESOURCE_SEMAPHORE for 25
+            // seconds before running with a minimum grant. CPU for the same query was 29 ms.
+            // Sorting ids alone needs a trivial grant; the second query is 50 primary-key lookups.
+            var ids = await WineQuery.Sort(q, sort)
+                .Select(w => w.Id)
                 .Skip((p - 1) * size)
                 .Take(size)
                 .ToListAsync(ct);
 
-            return Results.Ok(new PagedResult<WineListItem>(
-                items.Select(Dto.ToListItem).ToList(), p, size, total));
+            var rows = await Dto.ToRows(db.Wines.AsNoTracking().Where(w => ids.Contains(w.Id)))
+                .ToListAsync(ct);
+
+            // The second query has no ORDER BY, so the page order is restored from the id list.
+            var byId = rows.ToDictionary(r => r.Id);
+            var items = ids.Select(id => Dto.ToListItem(byId[id])).ToList();
+
+            return Results.Ok(new PagedResult<WineListItem>(items, p, size, total));
         });
 
         api.MapGet("/wines/{id:int}", async (WineDbContext db, int id, CancellationToken ct) =>
         {
+            // Projected, not Include'd — the wine's video carries the whole transcript otherwise.
             var w = await db.Wines.AsNoTracking()
-                .Include(x => x.Video)
-                .Include(x => x.Grapes)
-                .FirstOrDefaultAsync(x => x.Id == id, ct);
+                .Where(x => x.Id == id)
+                .Select(x => new
+                {
+                    x.Id, x.RawLabel, x.Producer, x.Grape, x.Region, x.Country, x.Vintage,
+                    x.Colour, x.PriceAud, x.PriceConfidence, x.TastingNotes, x.Descriptors,
+                    x.Verdict, x.PurchaseUrl, x.OrdinalInVideo, x.StartSeconds, x.EndSeconds,
+                    x.VideoId, x.NormalizedKey,
+                    VideoTitle = x.Video!.Title,
+                    x.Video.PublishedAt,
+                    Grapes = x.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
+                })
+                .FirstOrDefaultAsync(ct);
             if (w is null) return Results.NotFound();
 
-            var alsoTastedIn = WineQuery.IsGroupableKey(w)
+            var alsoTastedIn = WineQuery.IsGroupableKey(w.Vintage, w.Grape)
                 ? await db.Wines.AsNoTracking()
                     .Where(x => x.NormalizedKey == w.NormalizedKey && x.Id != w.Id)
-                    .Include(x => x.Video)
                     .OrderByDescending(x => x.Video!.PublishedAt)
                     .Select(x => new WineMention(x.Id, x.VideoId, x.Video!.Title, x.Video.PublishedAt, x.StartSeconds))
                     .ToListAsync(ct)
                 : [];
 
             return Results.Ok(new WineDetail(
-                w.Id, w.RawLabel, w.Producer, w.Grape,
-                w.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
+                w.Id, w.RawLabel, w.Producer, w.Grape, w.Grapes,
                 w.Region, w.Country, w.Vintage,
                 w.Colour.ToString(), w.PriceAud, w.PriceConfidence.ToString(),
                 w.TastingNotes, Dto.ParseDescriptors(w.Descriptors), w.Verdict, w.PurchaseUrl,
                 w.OrdinalInVideo, w.StartSeconds, w.EndSeconds,
-                w.VideoId, w.Video?.Title ?? "", w.Video?.PublishedAt,
+                w.VideoId, w.VideoTitle, w.PublishedAt,
                 Dto.VideoUrl(w.VideoId), Dto.WatchUrl(w.VideoId, w.StartSeconds),
                 alsoTastedIn));
         });
@@ -104,18 +124,21 @@ public static class WineEndpoints
 
         api.MapGet("/videos/{id}", async (WineDbContext db, string id, CancellationToken ct) =>
         {
+            // Description is part of this response; TranscriptVtt never is, so it stays unselected.
             var v = await db.Videos.AsNoTracking()
-                .Include(x => x.Wines).ThenInclude(w => w.Grapes)
-                .FirstOrDefaultAsync(x => x.Id == id, ct);
+                .Where(x => x.Id == id)
+                .Select(x => new { x.Id, x.Title, x.Description, x.PublishedAt, x.DurationSeconds })
+                .FirstOrDefaultAsync(ct);
             if (v is null) return Results.NotFound();
 
-            var wines = v.Wines
-                .OrderBy(w => w.OrdinalInVideo)
-                .Select(w => Dto.ToListItem(w) with { VideoTitle = v.Title, PublishedAt = v.PublishedAt })
-                .ToList();
+            var wines = await Dto.ToRows(db.Wines.AsNoTracking()
+                    .Where(w => w.VideoId == id)
+                    .OrderBy(w => w.OrdinalInVideo))
+                .ToListAsync(ct);
 
             return Results.Ok(new VideoDetail(
-                v.Id, v.Title, v.Description, v.PublishedAt, v.DurationSeconds, Dto.VideoUrl(v.Id), wines));
+                v.Id, v.Title, v.Description, v.PublishedAt, v.DurationSeconds, Dto.VideoUrl(v.Id),
+                wines.Select(Dto.ToListItem).ToList()));
         });
     }
 }

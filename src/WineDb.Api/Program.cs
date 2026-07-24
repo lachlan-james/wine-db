@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
 using WineDb.Api;
@@ -22,6 +23,25 @@ builder.Services.AddCors(o => o.AddPolicy("vite", p => p
 var app = builder.Build();
 
 app.UseSerilogRequestLogging();
+
+// The UI aborts in-flight requests on every keystroke and filter change, which surfaces here as a
+// cancelled EF query. That is the client behaving correctly, not a server fault, so it must not be
+// a 500 with a stack trace — 499 is nginx's convention for "client went away".
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    // SqlClient reports a cancelled command as a SqlException ("Operation cancelled by user"),
+    // not an OperationCanceledException, so both have to be caught — and only when the client
+    // really did go away, so a genuine failure still surfaces as a 500.
+    catch (Exception ex) when (context.RequestAborted.IsCancellationRequested
+                               && ex is OperationCanceledException or SqlException)
+    {
+        context.Response.StatusCode = 499;
+    }
+});
 
 if (app.Environment.IsDevelopment())
 {
