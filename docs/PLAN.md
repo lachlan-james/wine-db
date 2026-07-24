@@ -125,6 +125,14 @@ logic is tested the same way (see below).
   the query sat in `RESOURCE_SEMAPHORE` for **25 seconds** before running with a minimum grant. CPU
   time for that same query was 29 ms and logical reads were 675 — it was pure waiting. Sorting ids
   alone needs a trivial grant. 25.1s → 0.16s.
+
+  The container was mis-sizing itself as well, and that is fixed separately in `docker-compose.yml`:
+  with no memory limit SQL Server read the whole 7.6 GB Docker VM as physical memory and then settled
+  on a 255 MB target. `mem_limit: 3g` plus `MSSQL_MEMORY_LIMIT_MB: 2048` takes the query workspace
+  from **5 MB to 510 MB**, and the original statement from 25.4s to 0.3s on its own. Both fixes are
+  kept: the app should not depend on how much memory the server happens to have, and the server
+  should not be running on 5 MB of workspace. `min server memory` is deliberately left at its
+  default — a floor would hold memory permanently on a VM shared with other local SQL Servers.
 - **The list projects, it does not `Include`.** `Include(w => w.Video)` selects every Video column,
   and one of them is `TranscriptVtt` — the entire auto-caption file, shipped on every list request
   and dragged through the sort. `Dto.ToRows` selects the fifteen columns a row displays.

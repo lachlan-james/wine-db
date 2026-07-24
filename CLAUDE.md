@@ -69,12 +69,16 @@ Local run only, we won't deploy this.
   canonical varieties live in `WineGrapes`, rebuilt by the free `normalize-grapes` command. **Filter
   and count on `WineGrapes`, display `Wine.Grape`.** Shiraz/Syrah and Pinot Gris/Grigio are kept
   apart on purpose.
-- **This MSSQL container's query workspace memory is ~5 MB** (`committed_target_kb` is 255 MB). Any
-  query whose plan asks for a bigger grant waits ~25 s in `RESOURCE_SEMAPHORE` and then runs with a
-  minimum grant — it looks like a hang, but CPU time is milliseconds. **Never sort wide rows to
-  return a page:** select the ids, then fetch those rows by key. And never `Include(w => w.Video)`
-  in a list — `TranscriptVtt` rides along and inflates the grant. Diagnose with
-  `SET STATISTICS TIME ON` (huge elapsed, tiny CPU) and `sys.dm_exec_query_memory_grants`.
+- **Give the MSSQL container an explicit memory limit or it mis-sizes itself.** With none, it read
+  the whole 7.6 GB Docker VM as physical memory and then settled on a 255 MB target, leaving ~5 MB of
+  query workspace — so an ordinary paged query wanting a 9 MB grant waited 25 s in
+  `RESOURCE_SEMAPHORE` and then ran with a minimum grant. `mem_limit: 3g` plus
+  `MSSQL_MEMORY_LIMIT_MB: 2048` in compose took the workspace to 510 MB. Symptom to recognise:
+  huge elapsed time, milliseconds of CPU. Diagnose with `SET STATISTICS TIME ON` and
+  `sys.dm_exec_query_memory_grants` / `sys.dm_exec_query_resource_semaphores`.
+- **Keep query memory grants small anyway** — the app must not depend on server tuning. **Never sort
+  wide rows to return a page:** select the ids, then fetch those rows by key. And never
+  `Include(w => w.Video)` in a list — `TranscriptVtt` rides along and inflates the grant.
 - **EF cannot translate `ORDER BY` over a projected aggregate.** It compiles and then 500s at
   runtime. Group in SQL, sort the (small) facet lists in memory — `/api/facets` learned this the
   hard way.

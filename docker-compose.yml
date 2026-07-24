@@ -6,6 +6,12 @@ services:
       ACCEPT_EULA: "Y"
       MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD:-WineDb!Local1}"
       MSSQL_PID: Developer
+      # Left to itself this instance settled on a 255 MB target, which leaves roughly 5 MB of query
+      # workspace — small enough that an ordinary paged query asking for a 9 MB grant waited 25
+      # seconds in RESOURCE_SEMAPHORE. This is the cap; min server memory (set below) is the floor.
+      MSSQL_MEMORY_LIMIT_MB: 2048
+    # Deliberately modest: the Docker VM is 7.6 GB and shares it with other local SQL Servers.
+    mem_limit: 3g
     ports:
       - "1433:1433"
     volumes:
