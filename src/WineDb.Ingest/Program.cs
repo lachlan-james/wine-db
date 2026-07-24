@@ -69,6 +69,7 @@ try
         "sync-videos" => await SyncVideosCommand.RunAsync(db, ytDlp, channelId, opts, cts.Token),
         "fetch-details" => await FetchDetailsCommand.RunAsync(db, ytDlp, delayMs, opts, cts.Token),
         "relabel-wines" => await RelabelWinesCommand.RunAsync(db, opts, cts.Token),
+        "normalize-grapes" => await NormalizeGrapesCommand.RunAsync(db, opts, cts.Token),
         "extract-wines" => await ExtractWinesCommand.RunAsync(
             db, BuildExtractor(config), BuildPricing(config), opts, cts.Token),
         "extract-notes" => await ExtractNotesCommand.RunAsync(

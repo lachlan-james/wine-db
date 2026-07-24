@@ -11,6 +11,7 @@ public record WineListItem(
     string RawLabel,
     string? Producer,
     string? Grape,
+    IReadOnlyList<string> Grapes,
     string? Region,
     string? Country,
     int? Vintage,
@@ -29,6 +30,7 @@ public record WineDetail(
     string RawLabel,
     string? Producer,
     string? Grape,
+    IReadOnlyList<string> Grapes,
     string? Region,
     string? Country,
     int? Vintage,
@@ -54,11 +56,15 @@ public record WineMention(int Id, string VideoId, string VideoTitle, DateTime? P
 
 public record FacetValue(string Value, int Count);
 
+/// <summary>Carries its country so the sidebar can narrow 231 regions to the ones in the country
+/// already selected.</summary>
+public record RegionFacet(string Value, int Count, string? Country);
+
 public record Facets(
     IReadOnlyList<FacetValue> Colours,
     IReadOnlyList<FacetValue> Grapes,
     IReadOnlyList<FacetValue> Countries,
-    IReadOnlyList<FacetValue> Regions,
+    IReadOnlyList<RegionFacet> Regions,
     decimal? MinPrice,
     decimal? MaxPrice,
     int TotalWines);
@@ -99,6 +105,7 @@ public static class Dto
         w.RawLabel,
         w.Producer,
         w.Grape,
+        w.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
         w.Region,
         w.Country,
         w.Vintage,

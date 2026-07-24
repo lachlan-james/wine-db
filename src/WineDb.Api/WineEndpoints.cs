@@ -24,6 +24,7 @@ public static class WineEndpoints
 
             var items = await WineQuery.Sort(q, sort)
                 .Include(w => w.Video)
+                .Include(w => w.Grapes)
                 .Skip((p - 1) * size)
                 .Take(size)
                 .ToListAsync(ct);
@@ -36,6 +37,7 @@ public static class WineEndpoints
         {
             var w = await db.Wines.AsNoTracking()
                 .Include(x => x.Video)
+                .Include(x => x.Grapes)
                 .FirstOrDefaultAsync(x => x.Id == id, ct);
             if (w is null) return Results.NotFound();
 
@@ -49,7 +51,9 @@ public static class WineEndpoints
                 : [];
 
             return Results.Ok(new WineDetail(
-                w.Id, w.RawLabel, w.Producer, w.Grape, w.Region, w.Country, w.Vintage,
+                w.Id, w.RawLabel, w.Producer, w.Grape,
+                w.Grapes.OrderBy(g => g.Ordinal).Select(g => g.Grape).ToList(),
+                w.Region, w.Country, w.Vintage,
                 w.Colour.ToString(), w.PriceAud, w.PriceConfidence.ToString(),
                 w.TastingNotes, Dto.ParseDescriptors(w.Descriptors), w.Verdict, w.PurchaseUrl,
                 w.OrdinalInVideo, w.StartSeconds, w.EndSeconds,
@@ -69,33 +73,39 @@ public static class WineEndpoints
             var colours = await wines.GroupBy(w => w.Colour)
                 .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
 
-            var grapes = await wines.Where(w => w.Grape != null).GroupBy(w => w.Grape!)
+            // Canonical components, so a GSM counts towards Grenache, Shiraz and Mourvèdre alike.
+            var grapes = await db.WineGrapes.AsNoTracking().GroupBy(g => g.Grape)
                 .Select(g => new FacetValue(g.Key, g.Count())).ToListAsync(ct);
 
             var countries = await wines.Where(w => w.Country != null).GroupBy(w => w.Country!)
                 .Select(g => new FacetValue(g.Key, g.Count())).ToListAsync(ct);
 
-            var regions = await wines.Where(w => w.Region != null).GroupBy(w => w.Region!)
-                .Select(g => new FacetValue(g.Key, g.Count())).ToListAsync(ct);
+            // A region name is only ambiguous across countries in principle; grouping by both keeps
+            // the sidebar honest if it ever happens, and lets it filter regions by country.
+            var regions = await wines.Where(w => w.Region != null)
+                .GroupBy(w => new { Region = w.Region!, w.Country })
+                .Select(g => new RegionFacet(g.Key.Region, g.Count(), g.Key.Country)).ToListAsync(ct);
 
             var priced = wines.Where(w => w.PriceAud != null);
             var hasPrices = await priced.AnyAsync(ct);
 
             return Results.Ok(new Facets(
                 colours.OrderByDescending(c => c.Count).Select(c => new FacetValue(c.Key.ToString(), c.Count)).ToList(),
-                Rank(grapes), Rank(countries), Rank(regions),
+                Rank(grapes, v => v.Count, v => v.Value),
+                Rank(countries, v => v.Count, v => v.Value),
+                Rank(regions, v => v.Count, v => v.Value),
                 hasPrices ? await priced.MinAsync(w => w.PriceAud, ct) : null,
                 hasPrices ? await priced.MaxAsync(w => w.PriceAud, ct) : null,
                 await wines.CountAsync(ct)));
 
-            static List<FacetValue> Rank(List<FacetValue> values) =>
-                values.OrderByDescending(v => v.Count).ThenBy(v => v.Value, StringComparer.OrdinalIgnoreCase).ToList();
+            static List<T> Rank<T>(List<T> values, Func<T, int> count, Func<T, string> label) =>
+                values.OrderByDescending(count).ThenBy(label, StringComparer.OrdinalIgnoreCase).ToList();
         });
 
         api.MapGet("/videos/{id}", async (WineDbContext db, string id, CancellationToken ct) =>
         {
             var v = await db.Videos.AsNoTracking()
-                .Include(x => x.Wines)
+                .Include(x => x.Wines).ThenInclude(w => w.Grapes)
                 .FirstOrDefaultAsync(x => x.Id == id, ct);
             if (v is null) return Results.NotFound();
 

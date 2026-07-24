@@ -110,6 +110,7 @@ public sealed class CliOptions
               extract-notes   Pass 2: transcript slice -> tasting notes, via the Claude API. SPENDS MONEY.
                               Always run with --dry-run first.
               relabel-wines   Recompute wine labels from the timestamp index. No LLM spend.
+              normalize-grapes Split each wine's grape string into canonical varieties. No LLM spend.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.

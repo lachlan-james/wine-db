@@ -64,6 +64,11 @@ Local run only, we won't deploy this.
   `./scripts/import-wines.sh` runs the whole ingest chain and is **dry-run unless you pass
   `--apply`**. `npm run build` writes into `src/WineDb.Api/wwwroot/`, which is **gitignored** —
   don't commit it, and don't be surprised when a fresh clone has no SPA.
+- **Grape strings are free text from the description** — a blend arrives as "Grenache / Syrah",
+  "Cinsault Grenache", "GSM" or "Nebbiolo Blend". `Wine.Grape` keeps that verbatim; the split
+  canonical varieties live in `WineGrapes`, rebuilt by the free `normalize-grapes` command. **Filter
+  and count on `WineGrapes`, display `Wine.Grape`.** Shiraz/Syrah and Pinot Gris/Grigio are kept
+  apart on purpose.
 - **EF cannot translate `ORDER BY` over a projected aggregate.** It compiles and then 500s at
   runtime. Group in SQL, sort the (small) facet lists in memory — `/api/facets` learned this the
   hard way.

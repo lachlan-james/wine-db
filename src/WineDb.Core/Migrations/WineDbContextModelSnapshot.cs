@@ -227,6 +227,26 @@ namespace WineDb.Core.Migrations
                     b.ToTable("Wines");
                 });
 
+            modelBuilder.Entity("WineDb.Core.Entities.WineGrape", b =>
+                {
+                    b.Property<int>("WineId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Ordinal")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Grape")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("WineId", "Ordinal");
+
+                    b.HasIndex("Grape");
+
+                    b.ToTable("WineGrapes");
+                });
+
             modelBuilder.Entity("WineDb.Core.Entities.Wine", b =>
                 {
                     b.HasOne("WineDb.Core.Entities.Video", "Video")
@@ -238,9 +258,25 @@ namespace WineDb.Core.Migrations
                     b.Navigation("Video");
                 });
 
+            modelBuilder.Entity("WineDb.Core.Entities.WineGrape", b =>
+                {
+                    b.HasOne("WineDb.Core.Entities.Wine", "Wine")
+                        .WithMany("Grapes")
+                        .HasForeignKey("WineId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Wine");
+                });
+
             modelBuilder.Entity("WineDb.Core.Entities.Video", b =>
                 {
                     b.Navigation("Wines");
+                });
+
+            modelBuilder.Entity("WineDb.Core.Entities.Wine", b =>
+                {
+                    b.Navigation("Grapes");
                 });
 #pragma warning restore 612, 618
         }

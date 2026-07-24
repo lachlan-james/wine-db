@@ -61,7 +61,8 @@ export function WineTable({ wines, selectedId, sort, onSort, onSelect }: Props) 
               {w.producer && <span className="sub">{w.rawLabel}</span>}
             </td>
             <td className="num">{w.vintage ?? '—'}</td>
-            <td>{w.grape ?? '—'}</td>
+            {/* Canonical varieties, so a blend reads as its parts and matches the filter. */}
+            <td>{w.grapes.length > 0 ? w.grapes.join(' · ') : w.grape ?? '—'}</td>
             <td className="origin">{[w.region, w.country].filter(Boolean).join(', ') || '—'}</td>
             <td className="num">
               {w.priceAud == null ? '—' : (

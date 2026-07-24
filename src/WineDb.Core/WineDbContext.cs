@@ -7,6 +7,7 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
 {
     public DbSet<Video> Videos => Set<Video>();
     public DbSet<Wine> Wines => Set<Wine>();
+    public DbSet<WineGrape> WineGrapes => Set<WineGrape>();
     public DbSet<BatchJob> BatchJobs => Set<BatchJob>();
 
     protected override void OnModelCreating(ModelBuilder b)
@@ -50,6 +51,20 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
             e.HasIndex(w => w.NormalizedKey);
             e.HasIndex(w => w.Grape);
             e.HasIndex(w => w.Country);
+        });
+
+        b.Entity<WineGrape>(e =>
+        {
+            e.HasKey(g => new { g.WineId, g.Ordinal });
+            e.Property(g => g.Grape).HasMaxLength(100);
+
+            e.HasOne(g => g.Wine)
+                .WithMany(w => w.Grapes)
+                .HasForeignKey(g => g.WineId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            // Drives both the facet counts and the grape filter.
+            e.HasIndex(g => g.Grape);
         });
 
         b.Entity<BatchJob>(e =>

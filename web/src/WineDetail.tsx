@@ -27,7 +27,8 @@ export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
             <h2>{wine.rawLabel}</h2>
             <p className="meta">
               <span className={`swatch ${wine.colour.toLowerCase()}`} title={wine.colour} />
-              {[wine.colour, wine.grape, wine.region, wine.country].filter(Boolean).join(' · ')}
+              {[wine.colour, wine.grapes.join(', ') || wine.grape, wine.region, wine.country]
+                .filter(Boolean).join(' · ')}
             </p>
             {wine.priceAud != null && (
               <p className="price">

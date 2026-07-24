@@ -12,7 +12,12 @@ const label = (v: string, count: number) => `${v} (${count})`
 export function Filters({ facets, filters, onChange, onReset }: Props) {
   const dirty =
     filters.search !== '' || filters.colour !== '' || filters.grape !== '' ||
-    filters.country !== '' || filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes
+    filters.country !== '' || filters.region !== '' ||
+    filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes
+
+  // 231 regions is unusable as one list, so narrow to the selected country when there is one.
+  const regions = (facets?.regions ?? [])
+    .filter(r => !filters.country || r.country === filters.country)
 
   return (
     <aside className="filters">
@@ -43,12 +48,27 @@ export function Filters({ facets, filters, onChange, onReset }: Props) {
 
       <label className="field">
         <span>Country</span>
-        <select value={filters.country} onChange={e => onChange({ country: e.target.value })}>
+        {/* Changing country clears the region: a Barossa filter under France finds nothing. */}
+        <select
+          value={filters.country}
+          onChange={e => onChange({ country: e.target.value, region: '' })}
+        >
           <option value="">Any</option>
           {facets?.countries.map(c => (
             <option key={c.value} value={c.value}>{label(c.value, c.count)}</option>
           ))}
         </select>
+      </label>
+
+      <label className="field">
+        <span>Region</span>
+        <select value={filters.region} onChange={e => onChange({ region: e.target.value })}>
+          <option value="">Any</option>
+          {regions.map(r => (
+            <option key={`${r.country}|${r.value}`} value={r.value}>{label(r.value, r.count)}</option>
+          ))}
+        </select>
+        {!filters.country && <small className="hint">Pick a country to shorten this list.</small>}
       </label>
 
       <div className="field">

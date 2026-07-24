@@ -8,7 +8,7 @@
 #   ./scripts/import-wines.sh --apply --limit 5
 #   ./scripts/import-wines.sh --apply --video 7DNwPf5gvtw
 #
-# Steps 1-2 are free. Steps 3-4 call the Claude API and cost money — roughly $13 for the whole
+# Steps 1-2 and 5 are free. Steps 3-4 call the Claude API and cost money — roughly $13 for the whole
 # 437-video back catalogue, proportionally less for the handful of videos a refresh finds. Both
 # extract commands skip work already done, so re-running is cheap by design.
 #
@@ -85,9 +85,10 @@ if [ "$apply" = 0 ]; then
   say "DRY RUN — nothing will be changed or spent. Re-run with --apply when the plan looks right."
 fi
 
-run_step      "1/4  sync-videos    (free)  — list the channel, upsert new videos" sync-videos
-run_step      "2/4  fetch-details  (free)  — description + captions for anything missing" fetch-details
-run_paid_step "3/4  extract-wines  (PAID)  — description -> wines" extract-wines
-run_paid_step "4/4  extract-notes  (PAID)  — transcript slice -> tasting notes" extract-notes
+run_step      "1/5  sync-videos    (free)  — list the channel, upsert new videos" sync-videos
+run_step      "2/5  fetch-details  (free)  — description + captions for anything missing" fetch-details
+run_paid_step "3/5  extract-wines  (PAID)  — description -> wines" extract-wines
+run_paid_step "4/5  extract-notes  (PAID)  — transcript slice -> tasting notes" extract-notes
+run_step      "5/5  normalize-grapes (free) — split grape strings into canonical varieties" normalize-grapes
 
 say "Done. Browse it with ./scripts/run-local.sh"

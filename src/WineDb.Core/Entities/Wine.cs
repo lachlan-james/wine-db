@@ -19,7 +19,13 @@ public class Wine
     public required string NormalizedKey { get; set; }
 
     public string? Producer { get; set; }
+
+    /// <summary>Verbatim from the description — may be a blend written any number of ways. The
+    /// split, canonical form is <see cref="Grapes"/>; filter on that, display this.</summary>
     public string? Grape { get; set; }
+
+    public List<WineGrape> Grapes { get; set; } = [];
+
     public string? Region { get; set; }
     public string? Country { get; set; }
     public int? Vintage { get; set; }

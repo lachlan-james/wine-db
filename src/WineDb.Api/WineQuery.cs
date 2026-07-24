@@ -40,6 +40,7 @@ public static class WineQuery
                 w.RawLabel.Contains(s)
                 || (w.Producer != null && w.Producer.Contains(s))
                 || (w.Grape != null && w.Grape.Contains(s))
+                || w.Grapes.Any(g => g.Grape.Contains(s))
                 || (w.Region != null && w.Region.Contains(s))
                 || (w.Country != null && w.Country.Contains(s))
                 || (w.TastingNotes != null && w.TastingNotes.Contains(s))
@@ -47,7 +48,10 @@ public static class WineQuery
         }
 
         if (f.Colour is { } colour) q = q.Where(w => w.Colour == colour);
-        if (f.Grape is { } grape) q = q.Where(w => w.Grape == grape);
+
+        // Matches the canonical components, not the verbatim string, so "Grenache" finds the GSM
+        // and the "Cinsault Grenache" too.
+        if (f.Grape is { } grape) q = q.Where(w => w.Grapes.Any(g => g.Grape == grape));
         if (f.Country is { } country) q = q.Where(w => w.Country == country);
         if (f.Region is { } region) q = q.Where(w => w.Region == region);
 

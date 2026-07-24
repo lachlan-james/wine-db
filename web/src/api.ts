@@ -5,6 +5,7 @@ export interface WineListItem {
   rawLabel: string
   producer: string | null
   grape: string | null
+  grapes: string[]
   region: string | null
   country: string | null
   vintage: number | null
@@ -43,11 +44,15 @@ export interface FacetValue {
   count: number
 }
 
+export interface RegionFacet extends FacetValue {
+  country: string | null
+}
+
 export interface Facets {
   colours: FacetValue[]
   grapes: FacetValue[]
   countries: FacetValue[]
-  regions: FacetValue[]
+  regions: RegionFacet[]
   minPrice: number | null
   maxPrice: number | null
   totalWines: number
@@ -65,6 +70,7 @@ export interface WineFilters {
   colour: string
   grape: string
   country: string
+  region: string
   minPrice: string
   maxPrice: string
   hasNotes: boolean
@@ -76,6 +82,7 @@ export const emptyFilters: WineFilters = {
   colour: '',
   grape: '',
   country: '',
+  region: '',
   minPrice: '',
   maxPrice: '',
   hasNotes: false,
@@ -88,6 +95,7 @@ export function toQuery(f: WineFilters, page: number, pageSize: number): string 
   if (f.colour) q.set('colour', f.colour)
   if (f.grape) q.set('grape', f.grape)
   if (f.country) q.set('country', f.country)
+  if (f.region) q.set('region', f.region)
   if (f.minPrice) q.set('minPrice', f.minPrice)
   if (f.maxPrice) q.set('maxPrice', f.maxPrice)
   if (f.hasNotes) q.set('hasNotes', 'true')

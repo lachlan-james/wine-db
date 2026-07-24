@@ -7,7 +7,7 @@
 ## Start here (next session)
 
 **Everything but M5 is done.** 437 videos, 1,389 wines, 1,250 with tasting notes, ~$13 spent in
-total as forecast. The API and UI are built and running against that data. 119 tests green.
+total as forecast. The API and UI are built and running against that data. 149 tests green.
 
 ### Running it
 
@@ -19,7 +19,8 @@ total as forecast. The API and UI are built and running against that data. 119 t
 ```
 
 Both scripts start `wine-db-mssql` if it isn't up and wait for it to report healthy.
-`import-wines.sh` chains sync-videos → fetch-details → extract-wines → extract-notes; it is
+`import-wines.sh` chains sync-videos → fetch-details → extract-wines → extract-notes →
+normalize-grapes; it is
 **dry-run by default**, and even with `--apply` it shows the cost estimate and asks before each of
 the two paid steps. `--limit N`, `--video ID` and `--force` pass straight through to the CLI.
 
@@ -73,13 +74,14 @@ API serves from `wwwroot`, so it is one `dotnet run`. See "M4 as built" below fo
 ```
 src/WineDb.Api/                  Program, WineEndpoints, WineQuery, Dtos
 web/src/                         App, Filters, WineTable, WineDetail, api.ts, styles.css
-src/WineDb.Core/Entities/        Video, Wine, BatchJob, enums
-src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser
+src/WineDb.Core/Entities/        Video, Wine, WineGrape, BatchJob, enums
+src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser, GrapeParser
 src/WineDb.Core/Extraction/      WineExtractionResult/Schema/Prompt, WineNormalizer, WineLabel,
                                  ExtractionWriter, BatchCustomId,
                                  NotesExtractionResult/Schema/Prompt, NotesWriter
 src/WineDb.Ingest/Extraction/    WineExtractor, NotesExtractor, BatchResults
-src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, ExtractNotes, RelabelWines
+src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, ExtractNotes,
+                                 RelabelWines, NormalizeGrapes
 tests/WineDb.Tests/Fixtures/     4 descriptions + 2 VTTs, saved verbatim from the DB
 ```
 
@@ -102,8 +104,21 @@ logic is tested the same way (see below).
   DB that `lychee`/`Lychee`/`LYCHEE` all return the same 10 rows.
 - **A price filter means "has a price".** Only 62 of 1,389 wines have one at all, so a null price is
   excluded rather than treated as $0 — and the filter UI says so, or an empty result looks like a bug.
+- **Region facets carry their country**, so choosing Australia narrows the region list from 231 to
+  the ones that can actually match, and changing country clears the region.
 - **The selected wine lives in the URL hash** (`#/wine/885`), so a bottle worth buying can be
   bookmarked. `replaceState`, not `pushState` — browsing shouldn't bury the back button.
+- **Grapes are split into canonical varieties** in a `WineGrapes` table, rebuilt by the free,
+  idempotent `normalize-grapes` command from `GrapeParser`. Pass 1 wrote the description verbatim,
+  so one blend arrived a dozen ways — "Grenache / Syrah", "Cinsault Grenache", "GSM",
+  "Nebbiolo Blend" — giving 239 facet values, most one row deep. Splitting on a known-variety
+  dictionary (longest-match, so "Grenache Blanc" never resolves as bare Grenache) drops that to 158
+  and makes the Grenache filter find the GSM: Grenache 42 -> 64, Cabernet Sauvignon 19 -> 44.
+  A segment the dictionary cannot fully resolve is kept **verbatim** rather than half-parsed, so
+  "Rhone red blend" survives visibly instead of becoming three invented varieties.
+  Regional synonyms are deliberately *not* merged — Shiraz and Syrah, Pinot Gris and Pinot Grigio
+  stay apart, because on this channel the name carries the style. Accent variants of the same name
+  do merge ("Aligote" -> "Aligoté").
 - **`WineQuery` is pure `IQueryable` composition**, so the exact expressions EF translates to SQL are
   unit-tested against a list, with no Testcontainers and no database. 15 tests, `WineQueryTests`.
 - **Slice alignment verified.** For the 373 wines with a distinctive grape and a neighbour either
