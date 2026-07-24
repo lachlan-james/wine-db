@@ -27,6 +27,14 @@ done
 
 say() { printf '\033[35m==>\033[0m %s\n' "$*"; }
 
+# Kestrel's answer to an occupied port is a 60-line stack trace. Say it in one line instead.
+existing="$(lsof -ti "tcp:${API_PORT}" -sTCP:LISTEN 2>/dev/null || true)"
+if [ -n "$existing" ]; then
+  echo "Port ${API_PORT} is already in use by PID ${existing//$'\n'/ } — an API from an earlier run." >&2
+  echo "Stop it with:  kill ${existing//$'\n'/ }" >&2
+  exit 1
+fi
+
 # --- database ---------------------------------------------------------------
 
 if [ -z "$(docker ps -q -f "name=^${CONTAINER}$")" ]; then
