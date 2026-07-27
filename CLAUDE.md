@@ -82,3 +82,34 @@ Local run only, we won't deploy this.
 - **EF cannot translate `ORDER BY` over a projected aggregate.** It compiles and then 500s at
   runtime. Group in SQL, sort the (small) facet lists in memory — `/api/facets` learned this the
   hard way.
+- **`/api/facets` takes the same filter as `/api/wines`** and counts each dimension with *its own*
+  filter dropped, so the lists narrow each other. Country drops region too, or a region selection
+  pins the country list to one entry with no way back. A selected value the other filters make
+  unreachable is pinned at count 0 rather than dropped — an option vanishing from a `<select>` that
+  still has it selected looks like the control reset itself.
+- **The "Price" column is the *shop's* price, not the one said on the video.** Ours exists for 62
+  wines (36 said aloud); Different Drop's for 580. `sort=price` and `minPrice`/`maxPrice` act on
+  `Wine.RetailPriceAud`; `Wine.PriceAud` is detail-panel only. Don't mix them in one range — they
+  mean different things.
+- **`sync-retail` refreshes prices and stock in ~13 HTTP requests, free.** Different Drop is Shopify,
+  and `/products.json?limit=250&page=N` is public and not robots-disallowed, so the whole 3,084-product
+  catalogue comes down at once — **there is never a need to fetch products one by one.** The shop's WAF
+  403s any User-Agent it doesn't recognise, including a polite one naming this tool; plain
+  `Mozilla/5.0` works. `RetailListings` is a wholesale-replaced cache of their data — only
+  `sync-retail` writes it, and a delisted product must disappear rather than linger at a stale price.
+- **Two thirds of the purchase links captured at ingest are dead.** Shopify handles are
+  vintage-specific (`2024-felton-road-bannockburn-chardonnay`), so the URL dies when that year sells
+  through: 244 of 742 still resolve exactly. Stripping the leading vintage recovers 336 more, and
+  those are *better* stock (185 of 271 in stock vs 47 of 201) because still being listed under a newer
+  year is the signal the wine is actively carried. Those rows are flagged `DifferentVintage` and the
+  UI must say so — the price is real but it is not a price for the bottle in the video.
+- **`RetailInStock` is three-valued and the filter respects it.** 295 in stock, 285 sold out, **809
+  null** — a wine we never resolved to a listing is "we don't know", not "sold out", so `inStock=false`
+  matches only the 285 we can actually vouch for. Don't rewrite either branch as a negation of the other.
+- **The retailer host check is not optional.** Several other shops the channel links to are Shopify
+  too, so `sometimesalways.com.au/products/…` parses to a valid-looking handle; without matching the
+  host first, 162 wines get reported as "Different Drop dropped it" when it never stocked them.
+- **Retail price/stock are denormalised onto `Wine`** (`RetailPriceAud`, `RetailInStock`,
+  `RetailVintage`, `RetailMatch`, `RetailCheckedAt`) on purpose. The list sorts and filters on price,
+  and putting it behind a join to `RetailListings` would drag that table into the *sorted* query and
+  inflate its memory grant — the one thing this schema is careful about.

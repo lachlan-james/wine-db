@@ -1,3 +1,4 @@
+import { retailer } from './api'
 import type { WineListItem } from './api'
 
 interface Props {
@@ -14,6 +15,7 @@ const columns: { key: string; header: string; sort?: string; className?: string 
   { key: 'grape', header: 'Grape' },
   { key: 'origin', header: 'Origin' },
   { key: 'price', header: 'Price', sort: 'price', className: 'num' },
+  { key: 'buy', header: 'Buy', className: 'buy-col' },
   { key: 'video', header: 'Episode', sort: 'recent' },
 ]
 
@@ -64,13 +66,38 @@ export function WineTable({ wines, selectedId, sort, onSort, onSelect }: Props) 
             {/* Canonical varieties, so a blend reads as its parts and matches the filter. */}
             <td>{w.grapes.length > 0 ? w.grapes.join(' · ') : w.grape ?? '—'}</td>
             <td className="origin">{[w.region, w.country].filter(Boolean).join(', ') || '—'}</td>
-            <td className="num">
-              {w.priceAud == null ? '—' : (
-                <span className={w.priceConfidence === 'Inferred' ? 'inferred' : undefined}
-                      title={w.priceConfidence === 'Inferred' ? 'Inferred from the description' : 'Said aloud on the video'}>
-                  ${w.priceAud.toFixed(0)}
-                </span>
+            {/* The shop's current price, not the one said on the video — that's on the detail panel,
+                where the 62 wines that have it can be caveated properly. A price for a vintage other
+                than the one tasted is marked, because it's a real price for a different bottle. */}
+            <td className="num shop-price">
+              {w.retail?.priceAud == null ? '—' : (
+                <>
+                  <span className={w.retail.inStock ? undefined : 'sold-out'}>
+                    ${w.retail.priceAud.toFixed(0)}
+                  </span>
+                  {w.retail.isDifferentVintage && w.retail.vintage != null && (
+                    <span className="other-vintage" title={`Priced from the ${w.retail.vintage} — the ${w.vintage ?? 'tasted'} has sold through`}>
+                      {' '}· {w.retail.vintage}
+                    </span>
+                  )}
+                  {!w.retail.inStock && <span className="stock-note">sold out</span>}
+                </>
               )}
+            </td>
+            {/* The link came out of the video description at ingest, so it points at whichever shop
+                the channel used. stopPropagation keeps a click on it from also opening the row. */}
+            <td className="buy-col">
+              {w.purchaseUrl ? (
+                <a
+                  href={w.purchaseUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Buy at ${retailer(w.purchaseUrl)}`}
+                  onClick={e => e.stopPropagation()}
+                >
+                  Buy ↗
+                </a>
+              ) : <span className="muted">—</span>}
             </td>
             <td className="episode">{w.videoTitle}</td>
           </tr>

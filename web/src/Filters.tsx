@@ -1,4 +1,4 @@
-import type { Facets, WineFilters } from './api'
+import type { FacetValue, Facets, WineFilters } from './api'
 
 interface Props {
   facets: Facets | null
@@ -9,15 +9,43 @@ interface Props {
 
 const label = (v: string, count: number) => `${v} (${count})`
 
+/// The lists arrive already narrowed by the other filters, so the counts are what's reachable from
+/// here rather than what exists in the collection. A value the other filters exclude entirely is
+/// simply absent — that's the point of it — and a dimension left with nothing says so instead of
+/// offering a lone "Any" that leads nowhere.
+///
+/// `undefined` values means the first load hasn't landed yet; the select stays inert until it does.
+function FacetSelect<T extends FacetValue>({ name, value, values, onChange, keyOf = v => v.value }: {
+  name: string
+  value: string
+  values: T[] | undefined
+  onChange: (value: string) => void
+  keyOf?: (value: T) => string
+}) {
+  const empty = values?.length === 0
+
+  return (
+    <label className="field">
+      <span>{name}</span>
+      <select
+        value={value}
+        disabled={values === undefined || empty}
+        onChange={e => onChange(e.target.value)}
+      >
+        <option value="">{empty ? 'None match' : 'Any'}</option>
+        {values?.map(v => (
+          <option key={keyOf(v)} value={v.value}>{label(v.value, v.count)}</option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
 export function Filters({ facets, filters, onChange, onReset }: Props) {
   const dirty =
     filters.search !== '' || filters.colour !== '' || filters.grape !== '' ||
     filters.country !== '' || filters.region !== '' ||
-    filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes
-
-  // 231 regions is unusable as one list, so narrow to the selected country when there is one.
-  const regions = (facets?.regions ?? [])
-    .filter(r => !filters.country || r.country === filters.country)
+    filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes || filters.inStock
 
   return (
     <aside className="filters">
@@ -26,50 +54,26 @@ export function Filters({ facets, filters, onChange, onReset }: Props) {
         {dirty && <button className="link" onClick={onReset}>Clear</button>}
       </div>
 
-      <label className="field">
-        <span>Colour</span>
-        <select value={filters.colour} onChange={e => onChange({ colour: e.target.value })}>
-          <option value="">Any</option>
-          {facets?.colours.map(c => (
-            <option key={c.value} value={c.value}>{label(c.value, c.count)}</option>
-          ))}
-        </select>
-      </label>
+      <FacetSelect
+        name="Colour" value={filters.colour} values={facets?.colours}
+        onChange={colour => onChange({ colour })} />
 
-      <label className="field">
-        <span>Grape</span>
-        <select value={filters.grape} onChange={e => onChange({ grape: e.target.value })}>
-          <option value="">Any</option>
-          {facets?.grapes.map(g => (
-            <option key={g.value} value={g.value}>{label(g.value, g.count)}</option>
-          ))}
-        </select>
-      </label>
+      <FacetSelect
+        name="Grape" value={filters.grape} values={facets?.grapes}
+        onChange={grape => onChange({ grape })} />
 
-      <label className="field">
-        <span>Country</span>
-        {/* Changing country clears the region: a Barossa filter under France finds nothing. */}
-        <select
-          value={filters.country}
-          onChange={e => onChange({ country: e.target.value, region: '' })}
-        >
-          <option value="">Any</option>
-          {facets?.countries.map(c => (
-            <option key={c.value} value={c.value}>{label(c.value, c.count)}</option>
-          ))}
-        </select>
-      </label>
+      {/* Changing country clears the region: a Barossa filter under France finds nothing. Nothing is
+          cleared in the other direction — a filter that strands another one shows an empty result and
+          a zero count, which is clearer than silently undoing what was just clicked. */}
+      <FacetSelect
+        name="Country" value={filters.country} values={facets?.countries}
+        onChange={country => onChange({ country, region: '' })} />
 
-      <label className="field">
-        <span>Region</span>
-        <select value={filters.region} onChange={e => onChange({ region: e.target.value })}>
-          <option value="">Any</option>
-          {regions.map(r => (
-            <option key={`${r.country}|${r.value}`} value={r.value}>{label(r.value, r.count)}</option>
-          ))}
-        </select>
-        {!filters.country && <small className="hint">Pick a country to shorten this list.</small>}
-      </label>
+      {/* Keyed on country as well: among 231 regions a name shared by two countries is plausible. */}
+      <FacetSelect
+        name="Region" value={filters.region} values={facets?.regions}
+        keyOf={r => `${r.country}|${r.value}`}
+        onChange={region => onChange({ region })} />
 
       <div className="field">
         <span>Price (AUD)</span>
@@ -93,6 +97,18 @@ export function Filters({ facets, filters, onChange, onReset }: Props) {
           onChange={e => onChange({ hasNotes: e.target.checked })} />
         <span>Has tasting notes</span>
       </label>
+
+      <label className="check">
+        <input
+          type="checkbox" checked={filters.inStock}
+          onChange={e => onChange({ inStock: e.target.checked })} />
+        <span>In stock at the shop</span>
+      </label>
+      {/* Only a fifth of the collection is buyable at any moment, and it moves — say so rather than
+          let a short list look like a bug. */}
+      <small className="hint">
+        Stock is from the last price refresh. Most wines aren’t carried, or have sold through.
+      </small>
     </aside>
   )
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, emptyFilters } from './api'
+import { api, emptyFilters, facetQuery } from './api'
 import type { Facets, Paged, WineDetail as WineDetailModel, WineFilters, WineListItem } from './api'
 import { Filters } from './Filters'
 import { WineTable } from './WineTable'
@@ -35,11 +35,16 @@ export default function App() {
     setSelectedId(id)
   }, [])
 
+  // The facets follow the filter, so each list only offers values that lead somewhere. Keyed on the
+  // query string, not the filters object: a sort change leaves it identical and refetches nothing.
+  // Failure and in-flight both leave the previous counts on screen — clearing them would blank every
+  // dropdown on each keystroke.
+  const facetKey = facetQuery(filters)
   useEffect(() => {
     const ac = new AbortController()
-    api.facets(ac.signal).then(setFacets).catch(ignoreAbort)
+    api.facets(facetKey, ac.signal).then(setFacets).catch(ignoreAbort)
     return () => ac.abort()
-  }, [])
+  }, [facetKey])
 
   // Typing in the search box shouldn't fire a query per keystroke.
   useEffect(() => {

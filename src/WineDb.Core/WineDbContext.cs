@@ -9,6 +9,7 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
     public DbSet<Wine> Wines => Set<Wine>();
     public DbSet<WineGrape> WineGrapes => Set<WineGrape>();
     public DbSet<BatchJob> BatchJobs => Set<BatchJob>();
+    public DbSet<RetailListing> RetailListings => Set<RetailListing>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -39,6 +40,13 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
             e.Property(w => w.PriceAud).HasPrecision(10, 2);
             e.Property(w => w.Colour).HasConversion<string>().HasMaxLength(20);
             e.Property(w => w.PriceConfidence).HasConversion<string>().HasMaxLength(20);
+            e.Property(w => w.RetailHandle).HasMaxLength(250);
+            e.Property(w => w.RetailPriceAud).HasPrecision(10, 2);
+            e.Property(w => w.RetailMatch).HasConversion<string>().HasMaxLength(20);
+
+            // The list's default price sort and the "in stock" reads both hit these.
+            e.HasIndex(w => w.RetailPriceAud);
+            e.HasIndex(w => w.RetailInStock);
 
             e.HasOne(w => w.Video)
                 .WithMany(v => v.Wines)
@@ -65,6 +73,19 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
 
             // Drives both the facet counts and the grape filter.
             e.HasIndex(g => g.Grape);
+        });
+
+        b.Entity<RetailListing>(e =>
+        {
+            e.HasKey(l => l.Handle);
+            e.Property(l => l.Handle).HasMaxLength(250);
+            e.Property(l => l.Title).HasMaxLength(500);
+            e.Property(l => l.Vendor).HasMaxLength(200);
+            e.Property(l => l.ProductType).HasMaxLength(50);
+            e.Property(l => l.PriceAud).HasPrecision(10, 2);
+
+            // Resolution walks the catalogue by vintage-stripped handle; ProductType filters packs out.
+            e.HasIndex(l => l.ProductType);
         });
 
         b.Entity<BatchJob>(e =>

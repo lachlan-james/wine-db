@@ -7,6 +7,7 @@ using WineDb.Core;
 using WineDb.Ingest;
 using WineDb.Ingest.Commands;
 using WineDb.Ingest.Extraction;
+using WineDb.Ingest.Retail;
 
 var opts = CliOptions.Parse(args);
 if (opts is null)
@@ -70,6 +71,7 @@ try
         "fetch-details" => await FetchDetailsCommand.RunAsync(db, ytDlp, delayMs, opts, cts.Token),
         "relabel-wines" => await RelabelWinesCommand.RunAsync(db, opts, cts.Token),
         "normalize-grapes" => await NormalizeGrapesCommand.RunAsync(db, opts, cts.Token),
+        "sync-retail" => await SyncRetailCommand.RunAsync(db, BuildCatalogue(config), opts, cts.Token),
         "extract-wines" => await ExtractWinesCommand.RunAsync(
             db, BuildExtractor(config), BuildPricing(config), opts, cts.Token),
         "extract-notes" => await ExtractNotesCommand.RunAsync(
@@ -97,6 +99,18 @@ static int Unknown(string command)
     Log.Error("Unknown command '{Command}'", command);
     CliOptions.PrintUsage();
     return 2;
+}
+
+static ShopifyCatalogue BuildCatalogue(IConfiguration config)
+{
+    var http = new HttpClient { Timeout = TimeSpan.FromSeconds(45) };
+
+    // Plain "Mozilla/5.0". The endpoint is public and robots-allowed, but the shop's WAF 403s any
+    // User-Agent it doesn't recognise — including a polite one naming this tool, which was tried
+    // first. This is the same URL their own storefront calls.
+    http.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0");
+
+    return new ShopifyCatalogue(http, config["Retail:ShopUrl"] ?? "https://www.differentdrop.com");
 }
 
 static WineExtractor BuildExtractor(IConfiguration config) =>

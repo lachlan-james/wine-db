@@ -65,6 +65,45 @@ namespace WineDb.Core.Migrations
                     b.ToTable("BatchJobs");
                 });
 
+            modelBuilder.Entity("WineDb.Core.Entities.RetailListing", b =>
+                {
+                    b.Property<string>("Handle")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("InStock")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("PriceAud")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<string>("ProductType")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Vendor")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int?>("Vintage")
+                        .HasColumnType("int");
+
+                    b.HasKey("Handle");
+
+                    b.HasIndex("ProductType");
+
+                    b.ToTable("RetailListings");
+                });
+
             modelBuilder.Entity("WineDb.Core.Entities.Video", b =>
                 {
                     b.Property<string>("Id")
@@ -195,6 +234,28 @@ namespace WineDb.Core.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTime?>("RetailCheckedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RetailHandle")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<bool?>("RetailInStock")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("RetailMatch")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<decimal?>("RetailPriceAud")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<int?>("RetailVintage")
+                        .HasColumnType("int");
+
                     b.Property<int?>("StartSeconds")
                         .HasColumnType("int");
 
@@ -220,6 +281,10 @@ namespace WineDb.Core.Migrations
                     b.HasIndex("Grape");
 
                     b.HasIndex("NormalizedKey");
+
+                    b.HasIndex("RetailInStock");
+
+                    b.HasIndex("RetailPriceAud");
 
                     b.HasIndex("VideoId", "OrdinalInVideo")
                         .IsUnique();

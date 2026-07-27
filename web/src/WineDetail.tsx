@@ -1,3 +1,4 @@
+import { retailer } from './api'
 import type { WineDetail as Wine } from './api'
 
 interface Props {
@@ -30,8 +31,21 @@ export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
               {[wine.colour, wine.grapes.join(', ') || wine.grape, wine.region, wine.country]
                 .filter(Boolean).join(' · ')}
             </p>
-            {wine.priceAud != null && (
+            {/* The shop price leads — it's current and actionable. The video price is the historical
+                record of what was said, so it sits underneath and says which it is. */}
+            {wine.retail?.priceAud != null && (
               <p className="price">
+                ${wine.retail.priceAud.toFixed(2)}
+                <span className="muted">
+                  {' '}at the shop
+                  {wine.retail.isDifferentVintage && wine.retail.vintage != null && ` · ${wine.retail.vintage} vintage`}
+                  {wine.retail.inStock ? '' : ' · sold out'}
+                </span>
+              </p>
+            )}
+
+            {wine.priceAud != null && (
+              <p className="price-said">
                 ${wine.priceAud.toFixed(2)}
                 <span className="muted"> {wine.priceConfidence === 'Stated' ? 'said on the video' : 'from the description'}</span>
               </p>
@@ -60,8 +74,21 @@ export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
             <p className="muted">No tasting notes — this video had no usable transcript slice for the wine.</p>
           )}
 
+          {/* Naming the shop is worth the room: the link is whatever the description linked to, and
+              knowing it's differentdrop.com rather than a winery's own cart changes whether it's
+              worth a click. */}
           {wine.purchaseUrl && (
-            <a className="buy" href={wine.purchaseUrl} target="_blank" rel="noreferrer">Where to buy ↗</a>
+            <a className="buy" href={wine.purchaseUrl} target="_blank" rel="noreferrer">
+              Buy at {retailer(wine.purchaseUrl)} ↗
+            </a>
+          )}
+
+          {/* A stored price with no date invites being trusted long after it stopped being true. */}
+          {wine.retail && (
+            <p className="checked-at muted">
+              Price checked {new Date(wine.retail.checkedAt).toLocaleDateString()}
+              {wine.retail.isDifferentVintage && ' — the vintage tasted has sold through, so this is the current release'}
+            </p>
           )}
 
           <h3>Episode</h3>

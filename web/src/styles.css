@@ -132,6 +132,13 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: var(--radius);
 }
 
+/* A dimension the other filters have emptied — reads as unavailable rather than broken. */
+.field select:disabled {
+  background: var(--bg);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .price-row { display: flex; align-items: center; gap: 6px; }
 .price-row input { min-width: 0; }
 .dash { color: var(--muted); }
@@ -221,6 +228,30 @@ table.wines { width: 100%; border-collapse: collapse; }
 .wines .episode { max-width: 300px; font-size: 13px; }
 .inferred { color: var(--muted); }
 
+/* A sold-out price is still worth showing — it says what the wine costs — but it shouldn't read as
+   something you can buy right now. */
+.wines td.shop-price { white-space: nowrap; }
+.wines .sold-out { color: var(--muted); }
+.wines .other-vintage { color: var(--muted); font-size: 12px; }
+.wines .stock-note {
+  display: block;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Sits inside a clickable row, so it needs to look like the one thing in the row that is its own
+   link rather than part of the row's own hit area. */
+.wines td.buy-col { white-space: nowrap; }
+.wines td.buy-col a {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+  text-decoration: none;
+}
+.wines td.buy-col a:hover { text-decoration: underline; }
+
 .pager {
   display: flex;
   align-items: center;
@@ -279,6 +310,10 @@ table.wines { width: 100%; border-collapse: collapse; }
 .detail .meta { margin: 0; color: var(--muted); font-size: 13.5px; }
 .detail .price { margin: 8px 0 0; font-size: 15px; font-weight: 600; }
 .detail .price .muted { font-weight: 400; font-size: 12.5px; }
+
+/* Secondary to the shop price above it: the historical record, not what you'd pay today. */
+.detail .price-said { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.detail .checked-at { margin: 8px 0 0; font-size: 11.5px; line-height: 1.4; }
 .detail p { margin: 0 0 8px; }
 .detail a { color: var(--accent); }
 

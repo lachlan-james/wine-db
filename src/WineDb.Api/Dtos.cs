@@ -1,5 +1,6 @@
 using System.Text.Json;
 using WineDb.Core.Entities;
+using WineDb.Core.Retail;
 
 namespace WineDb.Api;
 
@@ -16,14 +17,27 @@ public record WineListItem(
     string? Country,
     int? Vintage,
     string Colour,
-    decimal? PriceAud,
-    string PriceConfidence,
     bool HasNotes,
+    string? PurchaseUrl,
+    RetailPrice? Retail,
     string VideoId,
     string VideoTitle,
     DateTime? PublishedAt,
     int? StartSeconds,
     string? WatchUrl);
+
+/// <summary>What the wine costs at the shop right now, as of the last <c>sync-retail</c>.
+///
+/// <paramref name="Vintage"/> and <paramref name="IsDifferentVintage"/> are both here on purpose: when
+/// the tasted year has sold through the price is for another bottle, and the UI has to say so rather
+/// than quietly show a number. <paramref name="CheckedAt"/> is shown for the same reason — a stored
+/// price with no date is a lie waiting to happen.</summary>
+public record RetailPrice(
+    decimal? PriceAud,
+    bool InStock,
+    int? Vintage,
+    bool IsDifferentVintage,
+    DateTime CheckedAt);
 
 public record WineDetail(
     int Id,
@@ -35,8 +49,11 @@ public record WineDetail(
     string? Country,
     int? Vintage,
     string Colour,
+    // Both prices live here: PriceAud is what was said on the video (62 wines), Retail is what it
+    // costs at the shop today (580). The list shows only the latter; the panel has room to caveat both.
     decimal? PriceAud,
     string PriceConfidence,
+    RetailPrice? Retail,
     string? TastingNotes,
     IReadOnlyList<string> Descriptors,
     string? Verdict,
@@ -56,10 +73,12 @@ public record WineMention(int Id, string VideoId, string VideoTitle, DateTime? P
 
 public record FacetValue(string Value, int Count);
 
-/// <summary>Carries its country so the sidebar can narrow 231 regions to the ones in the country
-/// already selected.</summary>
-public record RegionFacet(string Value, int Count, string? Country);
+/// <summary>Carries its country so a region name that exists in two countries stays distinguishable
+/// in the sidebar.</summary>
+public record RegionFacet(string Value, int Count, string? Country) : FacetValue(Value, Count);
 
+/// <summary>Counts under the current filter — see <see cref="FacetQuery"/>. The price bounds are the
+/// exception: they describe the whole collection, not the filtered slice.</summary>
 public record Facets(
     IReadOnlyList<FacetValue> Colours,
     IReadOnlyList<FacetValue> Grapes,
@@ -94,9 +113,13 @@ public record WineRow(
     string? Country,
     int? Vintage,
     WineColour Colour,
-    decimal? PriceAud,
-    PriceConfidence PriceConfidence,
     bool HasNotes,
+    string? PurchaseUrl,
+    decimal? RetailPriceAud,
+    bool? RetailInStock,
+    int? RetailVintage,
+    RetailMatch RetailMatch,
+    DateTime? RetailCheckedAt,
     string VideoId,
     string VideoTitle,
     DateTime? PublishedAt,
@@ -137,13 +160,27 @@ public static class Dto
             w.Country,
             w.Vintage,
             w.Colour,
-            w.PriceAud,
-            w.PriceConfidence,
             w.TastingNotes != null,
+            // Narrow columns, and they ride on the fetch-by-id query rather than the sorted one, so
+            // they cost the page nothing — see the note on WineRow.
+            w.PurchaseUrl,
+            w.RetailPriceAud,
+            w.RetailInStock,
+            w.RetailVintage,
+            w.RetailMatch,
+            w.RetailCheckedAt,
             w.VideoId,
             w.Video!.Title,
             w.Video.PublishedAt,
             w.StartSeconds));
+
+    /// <summary>Null unless sync-retail actually resolved this wine to a listing — a wine with no
+    /// price at the shop shows an em dash, not a zero.</summary>
+    public static RetailPrice? ToRetailPrice(
+        decimal? price, bool? inStock, int? vintage, RetailMatch match, DateTime? checkedAt) =>
+        checkedAt is { } at && match is RetailMatch.Exact or RetailMatch.DifferentVintage
+            ? new RetailPrice(price, inStock ?? false, vintage, match == RetailMatch.DifferentVintage, at)
+            : null;
 
     public static WineListItem ToListItem(WineRow r) => new(
         r.Id,
@@ -155,9 +192,9 @@ public static class Dto
         r.Country,
         r.Vintage,
         r.Colour.ToString(),
-        r.PriceAud,
-        r.PriceConfidence.ToString(),
         r.HasNotes,
+        r.PurchaseUrl,
+        ToRetailPrice(r.RetailPriceAud, r.RetailInStock, r.RetailVintage, r.RetailMatch, r.RetailCheckedAt),
         r.VideoId,
         r.VideoTitle,
         r.PublishedAt,

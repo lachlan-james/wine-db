@@ -14,6 +14,8 @@ public class WineQueryTests
         string? country = null,
         WineColour colour = WineColour.Unknown,
         decimal? price = null,
+        decimal? videoPrice = null,
+        bool? inStock = null,
         string? notes = null,
         string? descriptors = null,
         int? vintage = null,
@@ -26,7 +28,11 @@ public class WineQueryTests
             Grape = grape,
             Country = country,
             Colour = colour,
-            PriceAud = price,
+            // `price` is the shop's, which is the one the list column shows and therefore the one the
+            // filter and sort act on. `videoPrice` is what was said out loud — detail panel only.
+            RetailPriceAud = price,
+            RetailInStock = inStock,
+            PriceAud = videoPrice,
             TastingNotes = notes,
             Descriptors = descriptors,
             Vintage = vintage,
@@ -61,6 +67,21 @@ public class WineQueryTests
     }
 
     [Fact]
+    public void Price_filter_reads_the_shop_price_not_the_one_said_on_the_video()
+    {
+        // The list column is the shop's current price, so the range has to filter that. The two are
+        // different things — 62 wines have a spoken price against 580 with a shop price — and a range
+        // spanning both would be a range over two incompatible numbers.
+        var result = Filter(
+            new WineFilter(MinPrice: 40),
+            W(1, price: 50, videoPrice: 10),   // cheap on the video, $50 to buy: matches
+            W(2, price: 10, videoPrice: 90),   // talked up on the video, $10 to buy: does not
+            W(3, price: null, videoPrice: 99)); // no shop price at all: never matches
+
+        Assert.Equal([1], result.Select(w => w.Id));
+    }
+
+    [Fact]
     public void Filters_combine_as_and()
     {
         var result = Filter(
@@ -74,9 +95,26 @@ public class WineQueryTests
     }
 
     [Fact]
+    public void In_stock_filter_never_claims_an_unresolved_wine_is_sold_out()
+    {
+        // RetailInStock is null for a wine we never matched to a listing. That is "we don't know",
+        // which belongs in neither branch — a wine with no shop link is not out of stock.
+        var wines = new[]
+        {
+            W(1, price: 40, inStock: true),
+            W(2, price: 40, inStock: false),
+            W(3, price: null, inStock: null),
+        };
+
+        Assert.Equal([1], Filter(new WineFilter(InStock: true), wines).Select(w => w.Id));
+        Assert.Equal([2], Filter(new WineFilter(InStock: false), wines).Select(w => w.Id));
+        Assert.Equal([1, 2, 3], Filter(new WineFilter(), wines).Select(w => w.Id));
+    }
+
+    [Fact]
     public void ParseFilter_ignores_blank_and_unrecognised_values()
     {
-        var f = WineQuery.ParseFilter(" ", "not-a-colour", "  Shiraz ", null, null, null, null, null);
+        var f = WineQuery.ParseFilter(" ", "not-a-colour", "  Shiraz ", null, null, null, null, null, null);
 
         Assert.Null(f.Search);
         Assert.Null(f.Colour);
@@ -87,7 +125,7 @@ public class WineQueryTests
     public void ParseFilter_accepts_colour_case_insensitively()
     {
         Assert.Equal(WineColour.Sparkling,
-            WineQuery.ParseFilter(null, "sparkling", null, null, null, null, null, null).Colour);
+            WineQuery.ParseFilter(null, "sparkling", null, null, null, null, null, null, null).Colour);
     }
 
     [Theory]

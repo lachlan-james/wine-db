@@ -10,7 +10,8 @@ public record WineFilter(
     string? Region = null,
     decimal? MinPrice = null,
     decimal? MaxPrice = null,
-    bool? HasNotes = null);
+    bool? HasNotes = null,
+    bool? InStock = null);
 
 /// <summary>Filtering and sorting for the wine list. Pure <see cref="IQueryable"/> composition so it
 /// runs in SQL Server against the real DB and against a list in tests.</summary>
@@ -21,7 +22,7 @@ public static class WineQuery
 
     public static WineFilter ParseFilter(
         string? search, string? colour, string? grape, string? country, string? region,
-        decimal? minPrice, decimal? maxPrice, bool? hasNotes) => new(
+        decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock) => new(
             Search: string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
             Colour: Enum.TryParse<WineColour>(colour, ignoreCase: true, out var c) ? c : null,
             Grape: string.IsNullOrWhiteSpace(grape) ? null : grape.Trim(),
@@ -29,7 +30,8 @@ public static class WineQuery
             Region: string.IsNullOrWhiteSpace(region) ? null : region.Trim(),
             MinPrice: minPrice,
             MaxPrice: maxPrice,
-            HasNotes: hasNotes);
+            HasNotes: hasNotes,
+            InStock: inStock);
 
     public static IQueryable<Wine> Apply(IQueryable<Wine> q, WineFilter f)
     {
@@ -55,12 +57,23 @@ public static class WineQuery
         if (f.Country is { } country) q = q.Where(w => w.Country == country);
         if (f.Region is { } region) q = q.Where(w => w.Region == region);
 
-        // A price filter implies "has a price" — a null-priced wine is not a $0 wine.
-        if (f.MinPrice is { } min) q = q.Where(w => w.PriceAud != null && w.PriceAud >= min);
-        if (f.MaxPrice is { } max) q = q.Where(w => w.PriceAud != null && w.PriceAud <= max);
+        // Filters the shop's price, which is what the list column shows. The video-mentioned price
+        // lives on the detail panel and isn't filterable — it exists for only 62 wines and means
+        // something different ("what was said out loud"), so mixing the two in one range would be a
+        // range over two incompatible things.
+        //
+        // A price filter implies "has a price" — an unpriced wine is not a $0 wine.
+        if (f.MinPrice is { } min) q = q.Where(w => w.RetailPriceAud != null && w.RetailPriceAud >= min);
+        if (f.MaxPrice is { } max) q = q.Where(w => w.RetailPriceAud != null && w.RetailPriceAud <= max);
 
         if (f.HasNotes is true) q = q.Where(w => w.TastingNotes != null);
         if (f.HasNotes is false) q = q.Where(w => w.TastingNotes == null);
+
+        // Buyable at the shop as of the last sync-retail. A wine we never resolved to a listing has a
+        // null RetailInStock and is not "out of stock" — we simply don't know — so `false` matches only
+        // the wines we do know are sold out.
+        if (f.InStock is true) q = q.Where(w => w.RetailInStock == true);
+        if (f.InStock is false) q = q.Where(w => w.RetailInStock == false);
 
         return q;
     }
@@ -72,8 +85,9 @@ public static class WineQuery
         "oldest" => q.OrderBy(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
         "label" => q.OrderBy(w => w.RawLabel).ThenBy(w => w.Id),
         "vintage" => q.OrderBy(w => w.Vintage == null).ThenByDescending(w => w.Vintage).ThenBy(w => w.Id),
-        "price" => q.OrderBy(w => w.PriceAud == null).ThenBy(w => w.PriceAud).ThenBy(w => w.Id),
-        "price-desc" => q.OrderBy(w => w.PriceAud == null).ThenByDescending(w => w.PriceAud).ThenBy(w => w.Id),
+        // Sorts the shop price for the same reason the filter does — it's the column being clicked.
+        "price" => q.OrderBy(w => w.RetailPriceAud == null).ThenBy(w => w.RetailPriceAud).ThenBy(w => w.Id),
+        "price-desc" => q.OrderBy(w => w.RetailPriceAud == null).ThenByDescending(w => w.RetailPriceAud).ThenBy(w => w.Id),
         _ => q.OrderByDescending(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
     };
 

@@ -1,3 +1,5 @@
+using WineDb.Core.Retail;
+
 namespace WineDb.Core.Entities;
 
 /// <summary>One wine <em>mention in one video</em>, not a canonical wine. The same bottle across
@@ -49,4 +51,28 @@ public class Wine
 
     public string? Verdict { get; set; }
     public DateTime? NotesExtractedAt { get; set; }
+
+    // ---- the retailer's current listing, resolved from PurchaseUrl by sync-retail ----
+    //
+    // Denormalised onto the wine on purpose. The list sorts and filters on the shop price, and the
+    // paged query selects ids before fetching rows; putting the price behind a join would drag
+    // RetailListing into the sorted query and inflate its memory grant, which is the one thing this
+    // schema is careful about. These are all narrow scalars, and sync-retail rewrites them wholesale.
+
+    /// <summary>Handle of the resolved listing, or null when there is nothing to point at.</summary>
+    public string? RetailHandle { get; set; }
+
+    public decimal? RetailPriceAud { get; set; }
+    public bool? RetailInStock { get; set; }
+
+    /// <summary>Vintage of the listing we priced against. Differs from <see cref="Vintage"/> when the
+    /// tasted year has sold through, which the UI has to say out loud — the price is real but it is
+    /// not a price for the bottle in the video.</summary>
+    public int? RetailVintage { get; set; }
+
+    public RetailMatch RetailMatch { get; set; } = RetailMatch.None;
+
+    /// <summary>When the catalogue this came from was fetched. A stored price with no date is a lie
+    /// waiting to happen, so the UI shows it.</summary>
+    public DateTime? RetailCheckedAt { get; set; }
 }

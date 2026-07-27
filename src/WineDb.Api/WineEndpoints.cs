@@ -12,11 +12,11 @@ public static class WineEndpoints
         api.MapGet("/wines", async (
             WineDbContext db,
             string? search, string? colour, string? grape, string? country, string? region,
-            decimal? minPrice, decimal? maxPrice, bool? hasNotes,
+            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock,
             string? sort, int? page, int? pageSize,
             CancellationToken ct) =>
         {
-            var filter = WineQuery.ParseFilter(search, colour, grape, country, region, minPrice, maxPrice, hasNotes);
+            var filter = WineQuery.ParseFilter(search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock);
             var (p, size) = WineQuery.ClampPaging(page, pageSize);
 
             var q = WineQuery.Apply(db.Wines.AsNoTracking(), filter);
@@ -54,6 +54,7 @@ public static class WineEndpoints
                 {
                     x.Id, x.RawLabel, x.Producer, x.Grape, x.Region, x.Country, x.Vintage,
                     x.Colour, x.PriceAud, x.PriceConfidence, x.TastingNotes, x.Descriptors,
+                    x.RetailPriceAud, x.RetailInStock, x.RetailVintage, x.RetailMatch, x.RetailCheckedAt,
                     x.Verdict, x.PurchaseUrl, x.OrdinalInVideo, x.StartSeconds, x.EndSeconds,
                     x.VideoId, x.NormalizedKey,
                     VideoTitle = x.Video!.Title,
@@ -75,6 +76,7 @@ public static class WineEndpoints
                 w.Id, w.RawLabel, w.Producer, w.Grape, w.Grapes,
                 w.Region, w.Country, w.Vintage,
                 w.Colour.ToString(), w.PriceAud, w.PriceConfidence.ToString(),
+                Dto.ToRetailPrice(w.RetailPriceAud, w.RetailInStock, w.RetailVintage, w.RetailMatch, w.RetailCheckedAt),
                 w.TastingNotes, Dto.ParseDescriptors(w.Descriptors), w.Verdict, w.PurchaseUrl,
                 w.OrdinalInVideo, w.StartSeconds, w.EndSeconds,
                 w.VideoId, w.VideoTitle, w.PublishedAt,
@@ -82,44 +84,39 @@ public static class WineEndpoints
                 alsoTastedIn));
         });
 
-        // Drives the filter sidebar. Small enough (a few hundred rows) to serve whole and let the
-        // client filter, which keeps the UI responsive without a search-as-you-type endpoint.
-        api.MapGet("/facets", async (WineDbContext db, CancellationToken ct) =>
+        // Drives the filter sidebar. Takes the same filter as /wines and answers "what's still
+        // reachable from here", so the lists narrow each other — see FacetQuery. Five GROUP BYs over
+        // narrow columns with no sort, so the grants stay small.
+        api.MapGet("/facets", async (
+            WineDbContext db,
+            string? search, string? colour, string? grape, string? country, string? region,
+            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock,
+            CancellationToken ct) =>
         {
+            var f = WineQuery.ParseFilter(search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock);
             var wines = db.Wines.AsNoTracking();
 
-            // GROUP BY runs in SQL; the ordering is done in memory because EF cannot translate an
-            // ORDER BY over the projected aggregate. These lists are a few hundred rows at most.
-            var colours = await wines.GroupBy(w => w.Colour)
-                .Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+            var colours = await FacetQuery.Colours(wines, f).ToListAsync(ct);
+            var grapes = await FacetQuery.Grapes(wines, db.WineGrapes.AsNoTracking(), f).ToListAsync(ct);
+            var countries = await FacetQuery.Countries(wines, f).ToListAsync(ct);
+            var regions = await FacetQuery.Regions(wines, f).ToListAsync(ct);
 
-            // Canonical components, so a GSM counts towards Grenache, Shiraz and Mourvèdre alike.
-            var grapes = await db.WineGrapes.AsNoTracking().GroupBy(g => g.Grape)
-                .Select(g => new FacetValue(g.Key, g.Count())).ToListAsync(ct);
-
-            var countries = await wines.Where(w => w.Country != null).GroupBy(w => w.Country!)
-                .Select(g => new FacetValue(g.Key, g.Count())).ToListAsync(ct);
-
-            // A region name is only ambiguous across countries in principle; grouping by both keeps
-            // the sidebar honest if it ever happens, and lets it filter regions by country.
-            var regions = await wines.Where(w => w.Region != null)
-                .GroupBy(w => new { Region = w.Region!, w.Country })
-                .Select(g => new RegionFacet(g.Key.Region, g.Count(), g.Key.Country)).ToListAsync(ct);
-
+            // Unfiltered on purpose: these bound the price inputs, so they have to describe the whole
+            // collection. Narrowing them as you type would drag the inputs around under the cursor.
             var priced = wines.Where(w => w.PriceAud != null);
             var hasPrices = await priced.AnyAsync(ct);
 
             return Results.Ok(new Facets(
-                colours.OrderByDescending(c => c.Count).Select(c => new FacetValue(c.Key.ToString(), c.Count)).ToList(),
-                Rank(grapes, v => v.Count, v => v.Value),
-                Rank(countries, v => v.Count, v => v.Value),
-                Rank(regions, v => v.Count, v => v.Value),
+                FacetQuery.Finish(
+                    colours.Select(c => new FacetValue(c.Colour.ToString(), c.Count)).ToList(),
+                    f.Colour?.ToString()),
+                FacetQuery.Finish(grapes, f.Grape),
+                FacetQuery.Finish(countries, f.Country),
+                FacetQuery.Finish(regions, f),
                 hasPrices ? await priced.MinAsync(w => w.PriceAud, ct) : null,
                 hasPrices ? await priced.MaxAsync(w => w.PriceAud, ct) : null,
+                // The whole collection, not the filtered count — the page carries that.
                 await wines.CountAsync(ct)));
-
-            static List<T> Rank<T>(List<T> values, Func<T, int> count, Func<T, string> label) =>
-                values.OrderByDescending(count).ThenBy(label, StringComparer.OrdinalIgnoreCase).ToList();
         });
 
         api.MapGet("/videos/{id}", async (WineDbContext db, string id, CancellationToken ct) =>

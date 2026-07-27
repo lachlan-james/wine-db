@@ -111,10 +111,13 @@ public sealed class CliOptions
                               Always run with --dry-run first.
               relabel-wines   Recompute wine labels from the timestamp index. No LLM spend.
               normalize-grapes Split each wine's grape string into canonical varieties. No LLM spend.
+              sync-retail     Refresh the retailer's catalogue and re-price each wine's purchase
+                              link against it. ~13 HTTP requests, no LLM spend.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.
-              --limit N       Process at most N items (videos, or wines for extract-notes).
+              --limit N       Process at most N items (videos, or wines for extract-notes;
+                              catalogue pages for sync-retail).
               --force         Redo work already marked done.
               --video ID      Restrict the work set to one YouTube video id.
             """);
