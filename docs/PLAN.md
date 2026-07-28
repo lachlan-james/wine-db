@@ -1,13 +1,13 @@
 # Wine DB — Implementation Plan
 
-> **Status: M1–M4 complete (2026-07-24). Pipeline, API and UI all done. Only M5 (`refresh`) is left.**
+> **Status: M1–M4 complete (2026-07-24). Pipeline, API and UI all done. M5 (`refresh`) and M6 (verdict scoring) are left.**
 >
 > **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Several findings there cost live probing or a failed run to obtain and are not guessable.
 
 ## Start here (next session)
 
-**Everything but M5 is done.** 437 videos, 1,389 wines, 1,250 with tasting notes, ~$13 spent in
-total as forecast. The API and UI are built and running against that data. 149 tests green.
+**Everything but M5 and M6 is done.** 437 videos, 1,389 wines, 1,250 with tasting notes, ~$13 spent
+in total as forecast. The API and UI are built and running against that data. 149 tests green.
 
 ### Running it
 
@@ -30,9 +30,14 @@ serves whatever is there and works fine with nothing there at all.
 1. **Next deliverable is M5** — a `refresh` command that picks up new videos and runs both passes
    over only those. Everything it needs already exists; it is `sync-videos` + `fetch-details` +
    the two extract commands chained, relying on their existing skip-completed behaviour.
-2. **No further LLM spend is needed** unless the channel publishes new videos, or you re-run a pass
-   with `--force`. Both extract commands are idempotent and skip completed work.
-3. **Note-to-wine slice alignment has been verified** (2026-07-24) — see the M4 notes below. That
+2. **M6 is "which wines did they love most"** — a third, cheap LLM pass that turns the free-text
+   `Verdict` into a sortable score. Designed below under `score-verdicts`. Roughly **$0.30** on
+   Haiku 4.5 via batch, one-off. Ships with a free `normalize-text` command that fixes 39 rows
+   carrying literal `—` escapes.
+3. **No further LLM spend is needed for the existing data** unless the channel publishes new videos,
+   or you re-run a pass with `--force`. Both extract commands are idempotent and skip completed work.
+   M6 is new, optional spend.
+4. **Note-to-wine slice alignment has been verified** (2026-07-24) — see the M4 notes below. That
    was the last open question hanging over the data.
 
 ### Current data state
@@ -281,9 +286,19 @@ Wine
   Verdict           string?
   NotesExtractedAt  datetime?
 
+  -- M6, written by score-verdicts. Null everywhere until that pass runs.
+  Enthusiasm        int?           -- 0-5, see the rubric under score-verdicts
+  EnthusiasmFlags   int            -- [Flags] enum: Unanimous | Divisive | BestOfFlight
+                                   --              | WouldBuy | Cellarworthy
+  ScoredAt          datetime?      -- stamped even on a 0, same trick as NotesExtractedAt
+
 BatchJob
-  Id, AnthropicBatchId, Phase (Descriptions|Notes), Status, CreatedAt, CompletedAt, RequestCount
+  Id, AnthropicBatchId, Phase (Descriptions|Notes|Verdicts), Status, CreatedAt, CompletedAt, RequestCount
 ```
+
+`Enthusiasm` is nullable and `EnthusiasmFlags` is not: absent means "never scored", which is
+different from "scored and unremarkable". The 136 wines with no `Verdict` at all stay null forever
+and the UI must not sort them to the bottom as if they were disliked — exclude, don't coerce.
 
 `BatchJob` exists because Batch API jobs can take up to 24h — a crashed poller must be able to resume rather than re-spend.
 
@@ -345,6 +360,91 @@ The two things the prompt had to get right, both confirmed working on real data:
 twice; a *failure* leaves it null, which is what keeps the wine in the work set. There is no notes
 error column and none is needed.
 
+### 5. `normalize-text` — no LLM, free
+
+**Do this before M6, and separately from it.** 35 `Verdict` values, 1 `TastingNotes` and 3
+`Descriptors` contain literal `—` / `é` escape sequences instead of the characters they
+stand for — the notes writer unescaped some JSON string payloads and not others. It is visible in
+the UI today ("Mixed reception `—` one taster found it a delight").
+
+Deterministic C#: decode `\uXXXX` sequences in `Verdict`, `TastingNotes` and `Descriptors`.
+`--dry-run` prints the affected rows and the before/after of each. Free, idempotent, and worth
+running first so the scoring pass isn't reading corrupted input on those 35 rows.
+
+Find them with:
+
+```sql
+SELECT Id, Verdict FROM Wines WHERE Verdict LIKE '%\u00%' OR Verdict LIKE '%\u20%';
+```
+
+### 6. `score-verdicts` — Claude pass 3 (verdict → enthusiasm score)
+
+**Not built.** The question this answers is "which wines did Bottle Shock actually love", which the
+data supports well: 1,253 of 1,389 wines carry a `Verdict`, and because they were all written by one
+prompt in pass 2 the vocabulary is unusually regular.
+
+**Why this is an LLM pass and not a lookup table.** A keyword scorer gets most of the way — the
+first word alone is highly predictive (Well 246, Loved 159, Very 137, Divisive 52, Received 47,
+Seen 43, Rated 28, Divided 27, Mixed 18, Poorly 7) and the signal phrases are consistent ("love"
+241, "favourite" 95, "would buy" 231, "best" 19, "cellar" 29, divisive/divided 97). It breaks on the
+**226 verdicts containing a concessive clause**, which is exactly where the interesting distinctions
+live:
+
+> Well liked overall as a nicely put-together wine, **though** seen as a bit too ripe and broad by some.
+> A divisive, skin-contact style not for everyone **but** a hit with those who enjoyed it.
+
+Both score as unqualified praise under keyword matching, and the second one inverts — the head
+clause is negative and the wine was actually well received. Splitting on though/but and weighting
+clauses is a rule pile that will keep growing. At $0.30 the model is cheaper than the rules.
+
+Input per wine is `Verdict` plus `Descriptors` for context (average verdict is 73 characters, so
+this is tiny). **Do not send `TastingNotes`** — it triples input size for a judgement the verdict
+already summarises, and the verdict is the field pass 2 was asked to make evaluative.
+
+Structured output, `additionalProperties: false`:
+
+```json
+{ "enthusiasm": 0-5,
+  "unanimous": bool, "divisive": bool, "best_of_flight": bool,
+  "would_buy": bool, "cellarworthy": bool }
+```
+
+Rubric to put in the prompt, anchored on real verdicts so the scale doesn't drift:
+
+| Score | Means | Example verdict |
+|---|---|---|
+| 5 | Unreserved love, best of its flight, would buy by the case | "Loved by all — a gorgeous, powerful, well-integrated Chardonnay they'd happily buy by the dozen." |
+| 4 | Clearly liked by everyone, no meaningful reservation | "Loved it — brilliant, juicy Riesling that will age well." |
+| 3 | Liked, with a stated reservation, or liked by most but not all | "Well liked overall as a nicely put-together wine, though seen as a bit too ripe and broad by some." |
+| 2 | Genuinely split, or pleasant but unremarkable | "Pleasant enough as a midweek daily drinker but nothing out of this world." |
+| 1 | Mostly negative | "Poorly received…" |
+| 0 | Actively disliked | |
+
+**`divisive` is orthogonal to the score, not a low score.** "A divisive, skin-contact style not for
+everyone but a hit with those who enjoyed it" is a 3 that some tasters would call a 5 — the flag is
+what lets the UI say so instead of burying it. Same for a 5 that only one taster gave.
+
+`ScoredAt` is stamped whenever a response comes back, including a 0, so re-runs don't re-spend;
+`--force` re-scores. Wines with a null `Verdict` are never in the work set.
+
+**Cost.** 1,253 requests, ~300 input / ~30 output tokens each including per-request prompt overhead:
+
+| Model | Batch rate in/out | Estimate |
+|---|---|---|
+| **Haiku 4.5** (recommended) | $0.50 / $2.50 per MTok | **~$0.28** |
+| Sonnet 5 | $1.00 / $5.00 per MTok (intro) | ~$0.57 |
+
+This is a short classification against a fixed rubric — the kind of task Haiku is for. Note this is
+a deliberate departure from the `claude-opus-4-8` the other two passes use, and the reason is the
+task, not the price: opus buys nothing here. **Trial `--limit 20` and read every one against the
+rubric before the batch** — the same discipline that caught the `maxItems` schema rejection in M3.
+`--dry-run` only prices it; it does not validate the output schema.
+
+**Signals deliberately not used.** Repeat mentions across videos look like a strong "they liked it
+enough to revisit" signal and are not: only **103 of 1,267 distinct `NormalizedKey` values appear in
+more than one video**. Too thin to rank on, and confounded by the channel revisiting producers rather
+than bottles.
+
 ### Batching, cost, and safety
 
 Backfill goes through the **Message Batches API** (50% off, results in any order — key by `custom_id`, never position). `custom_id` is `desc:{videoId}` / `notes:{wineId}`. ~437 + ~1270 requests, one batch per phase.
@@ -356,6 +456,7 @@ Estimated one-off backfill on `claude-opus-4-8` at batch rates:
 | 1 — descriptions | 437 | ~$3.50 | ~$5, in two runs (the first exhausted the balance with 2 videos left) |
 | 2 — tasting notes | ~1,270 | ~$10.00 | 1,264 requests, `--dry-run` priced it at $8.11 |
 | **Total** | | **~$13** | **~$13** |
+| 3 — verdict scores (M6, Haiku 4.5) | 1,253 | ~$0.30 | not run |
 
 The original $10 for pass 2 assumed 1–2k-token segments; measuring the real ones at ~78 seconds
 brought it down. Weekly upkeep is a few cents.
@@ -379,11 +480,21 @@ GET /api/facets            distinct grapes/countries/colours for the filter UI
 GET /api/videos/{id}
 ```
 
+**M6 additions.** `sort=enthusiasm` (descending, the "most loved" view) and `minEnthusiasm=N`.
+`Enthusiasm` and `EnthusiasmFlags` are narrow scalars on `Wine`, so they cost the sorted query
+nothing — same reasoning as the denormalised retail columns, and the same rule applies: select ids,
+then fetch rows by key. **Unscored wines must be excluded from an enthusiasm sort, not sorted last** —
+`NULL` is "we never asked", and 136 wines have no verdict to score. `/api/facets` gains an
+enthusiasm bucket count and follows the existing drop-your-own-filter rule.
+
 ## Web
 
 React + Vite + TS, hand-rolled CSS, no component library — you asked for basic.
 
 - **List**: sortable table (name, vintage, grape, colour, region, price), filter sidebar, search box.
+- **M6**: a "Most loved" sort and an enthusiasm column. Show the flags as chips — a `Divisive` 3 and
+  a plain 3 are different recommendations and the score alone hides that. The verdict text is the
+  evidence for the number, so keep it one click away rather than replacing it with a score.
 - **Detail**: tasting notes, descriptor chips, and a *"watch this bit"* link — `youtube.com/watch?v={id}&t={startSeconds}s`. This is the payoff of storing timestamps: one click to the exact moment they taste it.
 
 ## Testing
@@ -402,6 +513,12 @@ docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'W
 - VTT parser: dedup, markup strip, slice by time range.
 - Description boilerplate stripper.
 - `end_seconds` derivation, incl. the "next entry is `Group Chat!`" case.
+- `normalize-text` unescaping: the real `—` rows, plus text containing a literal backslash-u
+  that is *not* an escape, which must be left alone.
+
+Don't snapshot M6 scores in tests — that is the brittle-test-of-business-logic case. Assert the
+plumbing instead: work set excludes null verdicts, `ScoredAt` blocks re-spend, flags round-trip
+through the enum, and an enthusiasm sort excludes unscored wines rather than ordering them last.
 
 **Integration**, Testcontainers MSSQL:
 - Full ingest → extract → query, with the Anthropic client faked. Fixtures cover the four real shapes I found: new format (`7DNwPf5gvtw`), old format `Links to Wine:` (`e5TwXrvacjs`), lineup with no timestamps (`M-Uf6ROLusg`), and a no-wine short (`4FkNTjzFuhQ`).
@@ -418,6 +535,7 @@ docker exec wine-db-mssql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P 'W
 | ~~M3~~ | ~~pass 2 tasting notes~~ | **Done 2026-07-23** — 1,250 wines with notes, 36 revealed prices. Batch of 1,264: all applied, none failed. Still worth spot-checking a few against the video at the timestamp. |
 | ~~M4~~ | ~~API + React UI~~ | **Done 2026-07-24** — browse, filter, search notes, click through to the exact moment on YouTube. One `dotnet run` serves both. No LLM spend. |
 | M5 | `refresh` command for new videos | run against the channel, only new videos processed |
+| M6 | `normalize-text` (free) + `score-verdicts` + sort/filter in the UI | 39 escaped rows repaired; 1,253 wines scored for ~$0.30; "Most loved" sort returns wines whose verdicts you agree with on a read-through |
 
 M1 is entirely free and de-risks the expensive part — if yt-dlp output disappoints, we find out before spending anything.
 
@@ -436,6 +554,11 @@ dotnet run --project src/WineDb.Ingest -- relabel-wines --dry-run     # label re
 dotnet run --project src/WineDb.Ingest -- extract-notes --dry-run     # cost estimate, no spend
 dotnet run --project src/WineDb.Ingest -- extract-notes --limit 5     # trial: read 5 notes first
 dotnet run --project src/WineDb.Ingest -- extract-notes               # >20 wines routes to batch
+dotnet run --project src/WineDb.Ingest -- normalize-text --dry-run    # M6: escaped-char repair, free
+dotnet run --project src/WineDb.Ingest -- normalize-text
+dotnet run --project src/WineDb.Ingest -- score-verdicts --dry-run    # cost estimate, no spend
+dotnet run --project src/WineDb.Ingest -- score-verdicts --limit 20   # trial: read all 20 vs rubric
+dotnet run --project src/WineDb.Ingest -- score-verdicts              # ~$0.30, batch
 dotnet test                                             # 104 tests, no DB or network needed
 cd web && npm run build && cd .. && dotnet run --project src/WineDb.Api
 ```
@@ -462,3 +585,11 @@ Then open the app, filter to Pinot Noir under $60, and click through to the tast
 - **yt-dlp breakage** — YouTube changes break extractors regularly. Mitigated by storing raw description/VTT in the DB, so extraction never needs to re-fetch.
 - **Older videos have no timestamps** — those wines get identity but no tasting notes. Acceptable; `TastingNotes` is nullable and the UI shows what it has.
 - **Auto-caption quality** — mangled wine names in transcripts. Mitigated by taking identity from the description and only asking the transcript for *notes*, where phonetic noise matters much less.
+- **M6 scores are a summary of a summary** — the verdict is already the model's paraphrase of what
+  was said, so a score compounds two interpretations. It is good enough for "show me 30 wines worth
+  buying" and is not a rating. Mitigated by keeping the verdict text next to the number in the UI, so
+  a score you disagree with is one glance from its evidence, and by anchoring the rubric on real
+  verdicts rather than adjectives.
+- **Rubric drift on a re-run** — re-scoring with a changed prompt gives numbers that aren't
+  comparable to the old ones. There is only one consumer and re-running costs 30 cents, so the fix
+  is to re-score everything rather than to version the rubric.
