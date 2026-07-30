@@ -109,10 +109,17 @@ public sealed class CliOptions
                               Always run with --dry-run first.
               extract-notes   Pass 2: transcript slice -> tasting notes, via the Claude API. SPENDS MONEY.
                               Always run with --dry-run first.
+              score-verdicts  Pass 3: verdict -> 0-5 enthusiasm score, via the Claude API (Haiku).
+                              SPENDS MONEY (~$0.30 for the lot). Trial with --limit 20 first.
               relabel-wines   Recompute wine labels from the timestamp index. No LLM spend.
               normalize-grapes Split each wine's grape string into canonical varieties. No LLM spend.
+              normalize-text  Decode leftover \uXXXX escapes in notes, verdicts and descriptors.
+                              No LLM spend. Run before score-verdicts.
               sync-retail     Refresh the retailer's catalogue and re-price each wine's purchase
                               link against it. ~13 HTTP requests, no LLM spend.
+              refresh         Everything above, in order, over only what is new: sync-videos,
+                              fetch-details, both extract passes, normalize-grapes, sync-retail.
+                              SPENDS MONEY, and refuses a backfill-sized work set without --force.
 
             Options:
               --dry-run       Print the work set and exit without changing anything.

@@ -126,6 +126,33 @@ public class FacetQueryTests
         Assert.Empty(Regions(new WineFilter(Country: "Italy", Grape: "Chardonnay")));
     }
 
+    /// <summary>Same drop-your-own-filter rule as every other dimension: raising the threshold must
+    /// not empty the control that sets it.</summary>
+    [Fact]
+    public void Enthusiasm_counts_ignore_the_enthusiasm_filter_and_skip_unscored_wines()
+    {
+        var scored = new[]
+        {
+            Scored(1, 5), Scored(2, 5), Scored(3, 4), Scored(4, 2),
+            W(5, "Australia"),  // no verdict, never scored
+        }.AsQueryable();
+
+        var counts = FacetQuery.Enthusiasm(scored, new WineFilter(MinEnthusiasm: 5))
+            .ToList()
+            .OrderByDescending(c => c.Score)
+            .ToList();
+
+        Assert.Equal([(5, 2), (4, 1), (2, 1)], counts.Select(c => (c.Score, c.Count)));
+    }
+
+    private static Wine Scored(int id, int score)
+    {
+        var wine = W(id, "Australia");
+        wine.Enthusiasm = score;
+        wine.ScoredAt = new DateTime(2026, 7, 28, 0, 0, 0, DateTimeKind.Utc);
+        return wine;
+    }
+
     [Fact]
     public void Regions_stay_separate_per_country_when_a_name_is_shared()
     {

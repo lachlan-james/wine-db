@@ -12,15 +12,21 @@ public static partial class BatchCustomId
 {
     public const string DescriptionPrefix = "desc-";
     public const string NotesPrefix = "notes-";
+    public const string VerdictPrefix = "score-";
 
     public static string ForDescription(string videoId) => DescriptionPrefix + videoId;
 
     public static string ForNotes(int wineId) => NotesPrefix + wineId;
 
+    public static string ForVerdict(int wineId) => VerdictPrefix + wineId;
+
     public static string? VideoIdFrom(string customId) => StripPrefix(customId, DescriptionPrefix);
 
     public static int? WineIdFrom(string customId) =>
         int.TryParse(StripPrefix(customId, NotesPrefix), out var id) ? id : null;
+
+    public static int? WineIdFromVerdict(string customId) =>
+        int.TryParse(StripPrefix(customId, VerdictPrefix), out var id) ? id : null;
 
     /// <summary>The pattern the API enforces. Exposed so tests can assert against the real rule
     /// rather than a paraphrase of it.</summary>

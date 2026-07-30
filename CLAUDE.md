@@ -57,13 +57,34 @@ Local run only, we won't deploy this.
 - **`--dry-run` is not enough on its own before a batch** — it only calls `count_tokens` and never
   validates the output schema. Trial 5 real items first. That caught an unsupported `maxItems`
   keyword that would have rejected all 1,264 pass 2 requests at submission.
-- **The data pipeline is finished.** 1,389 wines, 1,250 with tasting notes, 36 with a price actually
-  said aloud. No further LLM spend is needed. Note-to-wine slice alignment is verified correct.
+- **The whole plan is delivered — M1 to M6.** 1,389 wines, 1,250 with tasting notes, 1,253 scored
+  for enthusiasm, 36 with a price actually said aloud. ~$13.45 spent in total. No further LLM spend
+  is needed. Note-to-wine slice alignment is verified correct.
+- **`refresh` is the weekly command** — sync-videos, fetch-details, both extract passes,
+  normalize-grapes, normalize-text, score-verdicts, sync-retail, in one process. It **refuses a
+  backfill-sized work set** (>25 videos or >150 wines) without `--force`, so the verb stays honest;
+  `./scripts/import-wines.sh` is the path that prices each paid step and asks first.
 - **M4 is done too — the API and UI exist.** `./scripts/run-local.sh` starts the database, builds
   the SPA and serves everything on :5180; `--dev` gives Vite HMR on :5173 instead.
   `./scripts/import-wines.sh` runs the whole ingest chain and is **dry-run unless you pass
   `--apply`**. `npm run build` writes into `src/WineDb.Api/wwwroot/`, which is **gitignored** —
   don't commit it, and don't be surprised when a fresh clone has no SPA.
+- **Pass 3 (`score-verdicts`) runs on Haiku 4.5 and must NOT send `effort`.** The parameter is
+  unsupported there and would 400 all 1,253 batch requests at submission — the same failure shape as
+  the `maxItems` keyword in M3. For the same reason the 0-5 range is an `enum` in the schema, never
+  `minimum`/`maximum`: structured outputs reject numerical constraints. `ScoringSettings` is its own
+  record so tuning this pass can't move the two that have already been paid for.
+- **`Enthusiasm` is nullable and `EnthusiasmFlags` is not.** Null means never scored (136 wines have
+  no verdict at all), which is not "unremarkable" — so **an enthusiasm sort excludes unscored wines
+  rather than ordering them last**, and `minEnthusiasm` tests the null explicitly in both directions.
+  `ScoredAt` is stamped even on a 0, which is what stops a re-run paying for it again.
+- **One trial run of a new pass is not enough.** Scoring took four `--limit 20` runs: fixing the
+  score band made the flags fire on silence, and fixing the flags collapsed the top of the scale.
+  Each fix moved something adjacent, and only re-reading all 20 outputs each time caught it.
+- **`normalize-text` parses the descriptor JSON; it does not decode the raw column.** All three
+  descriptor rows matching `\u` are *correctly* escaped by `JsonSerializer` (`\u0027` = apostrophe,
+  `\u00E9` = é). Decoding the column text would corrupt three working rows to repair none. The real
+  corruption was 35 verdicts and 1 note — 36 rows, not the 39 the plan forecast.
 - **Grape strings are free text from the description** — a blend arrives as "Grenache / Syrah",
   "Cinsault Grenache", "GSM" or "Nebbiolo Blend". `Wine.Grape` keeps that verbatim; the split
   canonical varieties live in `WineGrapes`, rebuilt by the free `normalize-grapes` command. **Filter

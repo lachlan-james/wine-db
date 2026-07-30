@@ -52,6 +52,21 @@ public class Wine
     public string? Verdict { get; set; }
     public DateTime? NotesExtractedAt { get; set; }
 
+    // ---- how well received, scored from Verdict by score-verdicts (M6) ----
+
+    /// <summary>0-5, or null when the wine has never been scored. Null is "we never asked", not
+    /// "disliked" — 136 wines have no verdict to score at all, so an enthusiasm sort must exclude
+    /// them rather than order them last.</summary>
+    public int? Enthusiasm { get; set; }
+
+    /// <summary>Not nullable, unlike <see cref="Enthusiasm"/>: absent flags mean "none of these
+    /// applied", which is a real answer. <see cref="ScoredAt"/> is what says whether we asked.</summary>
+    public EnthusiasmFlags EnthusiasmFlags { get; set; } = EnthusiasmFlags.None;
+
+    /// <summary>Stamped whenever a response comes back, including a 0 — same trick as
+    /// <see cref="NotesExtractedAt"/>, and what stops a re-run paying for the same wine twice.</summary>
+    public DateTime? ScoredAt { get; set; }
+
     // ---- the retailer's current listing, resolved from PurchaseUrl by sync-retail ----
     //
     // Denormalised onto the wine on purpose. The list sorts and filters on the shop price, and the

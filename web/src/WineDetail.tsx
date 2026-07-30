@@ -15,6 +15,16 @@ function timestamp(seconds: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+/// The flags read as sentences, not enum names — "BestOfFlight" is a wire value, not something to
+/// put in front of a person.
+const FLAG_LABELS: Record<string, string> = {
+  Unanimous: 'liked by everyone',
+  Divisive: 'divided the room',
+  BestOfFlight: 'pick of the tasting',
+  WouldBuy: 'would buy it',
+  Cellarworthy: 'worth cellaring',
+}
+
 export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
   return (
     <section className="detail" aria-live="polite">
@@ -68,7 +78,22 @@ export function WineDetail({ wine, loading, onClose, onSelect }: Props) {
                   {wine.descriptors.map(d => <li key={d}>{d}</li>)}
                 </ul>
               )}
-              {wine.verdict && <p className="verdict">{wine.verdict}</p>}
+              {/* Score and verdict together, deliberately: the score is a summary of a summary, so
+                  a number you disagree with sits next to the sentence it came from. */}
+              {(wine.verdict || wine.enthusiasm) && (
+                <div className="reception">
+                  {wine.enthusiasm && (
+                    <p className="score-line">
+                      <span className={`score s${wine.enthusiasm.score}`}>{wine.enthusiasm.score}</span>
+                      <span className="muted">out of 5</span>
+                      {wine.enthusiasm.flags.map(f => (
+                        <span key={f} className="flag">{FLAG_LABELS[f] ?? f}</span>
+                      ))}
+                    </p>
+                  )}
+                  {wine.verdict && <p className="verdict">{wine.verdict}</p>}
+                </div>
+              )}
             </>
           ) : (
             <p className="muted">No tasting notes — this video had no usable transcript slice for the wine.</p>

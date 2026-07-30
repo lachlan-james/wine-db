@@ -14,6 +14,7 @@ const columns: { key: string; header: string; sort?: string; className?: string 
   { key: 'vintage', header: 'Vintage', sort: 'vintage', className: 'num' },
   { key: 'grape', header: 'Grape' },
   { key: 'origin', header: 'Origin' },
+  { key: 'loved', header: 'Loved', sort: 'enthusiasm', className: 'num' },
   { key: 'price', header: 'Price', sort: 'price', className: 'num' },
   { key: 'buy', header: 'Buy', className: 'buy-col' },
   { key: 'video', header: 'Episode', sort: 'recent' },
@@ -23,12 +24,15 @@ const columns: { key: string; header: string; sort?: string; className?: string 
 function nextSort(current: string, column: string): string {
   if (column === 'price') return current === 'price' ? 'price-desc' : 'price'
   if (column === 'recent') return current === 'recent' ? 'oldest' : 'recent'
+  // Most loved first: the useful direction is the one you'd click for.
+  if (column === 'enthusiasm') return current === 'enthusiasm' ? 'enthusiasm-asc' : 'enthusiasm'
   return column
 }
 
 function sortIndicator(current: string, column: string): string {
   if (column === 'price') return current === 'price' ? ' ↑' : current === 'price-desc' ? ' ↓' : ''
   if (column === 'recent') return current === 'recent' ? ' ↓' : current === 'oldest' ? ' ↑' : ''
+  if (column === 'enthusiasm') return current === 'enthusiasm' ? ' ↓' : current === 'enthusiasm-asc' ? ' ↑' : ''
   return current === column ? ' ↓' : ''
 }
 
@@ -69,6 +73,22 @@ export function WineTable({ wines, selectedId, sort, onSort, onSelect }: Props) 
             {/* The shop's current price, not the one said on the video — that's on the detail panel,
                 where the 62 wines that have it can be caveated properly. A price for a vintage other
                 than the one tasted is marked, because it's a real price for a different bottle. */}
+            {/* The score is a summary of a summary, so the row shows the number and the one flag
+                that changes what it means; the verdict it came from is one click away in the panel.
+                A wine with no verdict was never scored and shows nothing, not a zero. */}
+            <td className="num loved">
+              {w.enthusiasm == null ? <span className="muted">—</span> : (
+                <>
+                  <span className={`score s${w.enthusiasm.score}`}>{w.enthusiasm.score}</span>
+                  {w.enthusiasm.flags.includes('Divisive') && (
+                    <span className="flag" title="Tasters disagreed about this one">split</span>
+                  )}
+                  {w.enthusiasm.flags.includes('BestOfFlight') && (
+                    <span className="flag best" title="Called the pick of the tasting">pick</span>
+                  )}
+                </>
+              )}
+            </td>
             <td className="num shop-price">
               {w.retail?.priceAud == null ? '—' : (
                 <>

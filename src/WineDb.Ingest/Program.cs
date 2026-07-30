@@ -71,11 +71,24 @@ try
         "fetch-details" => await FetchDetailsCommand.RunAsync(db, ytDlp, delayMs, opts, cts.Token),
         "relabel-wines" => await RelabelWinesCommand.RunAsync(db, opts, cts.Token),
         "normalize-grapes" => await NormalizeGrapesCommand.RunAsync(db, opts, cts.Token),
+        "normalize-text" => await NormalizeTextCommand.RunAsync(db, opts, cts.Token),
         "sync-retail" => await SyncRetailCommand.RunAsync(db, BuildCatalogue(config), opts, cts.Token),
         "extract-wines" => await ExtractWinesCommand.RunAsync(
             db, BuildExtractor(config), BuildPricing(config), opts, cts.Token),
         "extract-notes" => await ExtractNotesCommand.RunAsync(
             db, BuildNotesExtractor(config), BuildPricing(config), opts, cts.Token),
+        "score-verdicts" => await ScoreVerdictsCommand.RunAsync(
+            db, BuildScorer(config), BuildScoringPricing(config), opts, cts.Token),
+        // Lazy, so the free half of a refresh still runs on a machine with no API key configured.
+        "refresh" => await RefreshCommand.RunAsync(
+            db, ytDlp, channelId, delayMs,
+            new Lazy<WineExtractor>(() => BuildExtractor(config)),
+            new Lazy<NotesExtractor>(() => BuildNotesExtractor(config)),
+            new Lazy<VerdictScorer>(() => BuildScorer(config)),
+            BuildPricing(config),
+            BuildScoringPricing(config),
+            new Lazy<ShopifyCatalogue>(() => BuildCatalogue(config)),
+            opts, cts.Token),
         _ => Unknown(opts.Command)
     };
 }
@@ -119,6 +132,11 @@ static WineExtractor BuildExtractor(IConfiguration config) =>
 static NotesExtractor BuildNotesExtractor(IConfiguration config) =>
     new(BuildClient(config), BuildSettings(config));
 
+static VerdictScorer BuildScorer(IConfiguration config) =>
+    new(BuildClient(config), ScoringSettings.FromConfiguration(
+        config["Scoring:Model"],
+        int.TryParse(config["Scoring:MaxTokens"], out var maxTokens) ? maxTokens : null));
+
 static AnthropicClient BuildClient(IConfiguration config)
 {
     // user-secrets first (that's where the key lives), then ANTHROPIC_API_KEY, which the SDK also
@@ -137,6 +155,13 @@ static ExtractionSettings BuildSettings(IConfiguration config) =>
         config["Anthropic:Model"],
         config["Anthropic:Effort"],
         int.TryParse(config["Anthropic:MaxTokens"], out var maxTokens) ? maxTokens : null);
+
+static ScoringPricing BuildScoringPricing(IConfiguration config) =>
+    new(
+        double.TryParse(config["Scoring:InputPerMillionUsd"], out var input) ? input : 1.00,
+        double.TryParse(config["Scoring:OutputPerMillionUsd"], out var output) ? output : 5.00,
+        double.TryParse(config["Scoring:BatchDiscount"], out var discount) ? discount : 0.50,
+        int.TryParse(config["Scoring:EstimatedOutputTokensPerVerdict"], out var est) ? est : 30);
 
 static PricingSettings BuildPricing(IConfiguration config) =>
     new(

@@ -20,6 +20,7 @@ public record WineListItem(
     bool HasNotes,
     string? PurchaseUrl,
     RetailPrice? Retail,
+    Enthusiasm? Enthusiasm,
     string VideoId,
     string VideoTitle,
     DateTime? PublishedAt,
@@ -39,6 +40,13 @@ public record RetailPrice(
     bool IsDifferentVintage,
     DateTime CheckedAt);
 
+/// <summary>How well received the wine was, scored from its verdict. Null when it was never scored
+/// — 136 wines carry no verdict at all, and "we never asked" is not "unremarkable".
+///
+/// The flags ride alongside the score because the number alone hides the distinction the UI most
+/// needs to make: a Divisive 3 and a plain 3 are different recommendations.</summary>
+public record Enthusiasm(int Score, IReadOnlyList<string> Flags);
+
 public record WineDetail(
     int Id,
     string RawLabel,
@@ -57,6 +65,7 @@ public record WineDetail(
     string? TastingNotes,
     IReadOnlyList<string> Descriptors,
     string? Verdict,
+    Enthusiasm? Enthusiasm,
     string? PurchaseUrl,
     int OrdinalInVideo,
     int? StartSeconds,
@@ -84,9 +93,14 @@ public record Facets(
     IReadOnlyList<FacetValue> Grapes,
     IReadOnlyList<FacetValue> Countries,
     IReadOnlyList<RegionFacet> Regions,
+    /// <summary>One entry per score present, "5" down to "0". Buckets, not a range: 1,253 of 1,389
+    /// wines are scored, and the count next to each is what tells you whether "4 and up" is worth
+    /// clicking.</summary>
+    IReadOnlyList<FacetValue> Enthusiasm,
     decimal? MinPrice,
     decimal? MaxPrice,
-    int TotalWines);
+    int TotalWines,
+    int ScoredWines);
 
 public record VideoDetail(
     string Id,
@@ -120,6 +134,8 @@ public record WineRow(
     int? RetailVintage,
     RetailMatch RetailMatch,
     DateTime? RetailCheckedAt,
+    int? Enthusiasm,
+    EnthusiasmFlags EnthusiasmFlags,
     string VideoId,
     string VideoTitle,
     DateTime? PublishedAt,
@@ -169,6 +185,8 @@ public static class Dto
             w.RetailVintage,
             w.RetailMatch,
             w.RetailCheckedAt,
+            w.Enthusiasm,
+            w.EnthusiasmFlags,
             w.VideoId,
             w.Video!.Title,
             w.Video.PublishedAt,
@@ -180,6 +198,17 @@ public static class Dto
         decimal? price, bool? inStock, int? vintage, RetailMatch match, DateTime? checkedAt) =>
         checkedAt is { } at && match is RetailMatch.Exact or RetailMatch.DifferentVintage
             ? new RetailPrice(price, inStock ?? false, vintage, match == RetailMatch.DifferentVintage, at)
+            : null;
+
+    /// <summary>Null unless the wine was actually scored. The flags are named individually rather
+    /// than sent as the [Flags] integer — the UI shows them as chips, and a bitmask on the wire is a
+    /// second thing to keep in step for no benefit.</summary>
+    public static Enthusiasm? ToEnthusiasm(int? score, EnthusiasmFlags flags) =>
+        score is { } s
+            ? new Enthusiasm(s, Enum.GetValues<EnthusiasmFlags>()
+                .Where(v => v != EnthusiasmFlags.None && flags.HasFlag(v))
+                .Select(v => v.ToString())
+                .ToList())
             : null;
 
     public static WineListItem ToListItem(WineRow r) => new(
@@ -195,6 +224,7 @@ public static class Dto
         r.HasNotes,
         r.PurchaseUrl,
         ToRetailPrice(r.RetailPriceAud, r.RetailInStock, r.RetailVintage, r.RetailMatch, r.RetailCheckedAt),
+        ToEnthusiasm(r.Enthusiasm, r.EnthusiasmFlags),
         r.VideoId,
         r.VideoTitle,
         r.PublishedAt,

@@ -12,14 +12,17 @@ public static class WineEndpoints
         api.MapGet("/wines", async (
             WineDbContext db,
             string? search, string? colour, string? grape, string? country, string? region,
-            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock,
+            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock, int? minEnthusiasm,
             string? sort, int? page, int? pageSize,
             CancellationToken ct) =>
         {
-            var filter = WineQuery.ParseFilter(search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock);
+            var filter = WineQuery.ParseFilter(
+                search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock, minEnthusiasm);
             var (p, size) = WineQuery.ClampPaging(page, pageSize);
 
-            var q = WineQuery.Apply(db.Wines.AsNoTracking(), filter);
+            // ScopeToSort before the count, so "Most loved" reports the number of wines it can
+            // actually rank rather than counting 136 unscored ones it will never show.
+            var q = WineQuery.ScopeToSort(WineQuery.Apply(db.Wines.AsNoTracking(), filter), sort);
             var total = await q.CountAsync(ct);
 
             // Paginate on ids first, then fetch those rows by key.
@@ -55,7 +58,8 @@ public static class WineEndpoints
                     x.Id, x.RawLabel, x.Producer, x.Grape, x.Region, x.Country, x.Vintage,
                     x.Colour, x.PriceAud, x.PriceConfidence, x.TastingNotes, x.Descriptors,
                     x.RetailPriceAud, x.RetailInStock, x.RetailVintage, x.RetailMatch, x.RetailCheckedAt,
-                    x.Verdict, x.PurchaseUrl, x.OrdinalInVideo, x.StartSeconds, x.EndSeconds,
+                    x.Verdict, x.Enthusiasm, x.EnthusiasmFlags,
+                    x.PurchaseUrl, x.OrdinalInVideo, x.StartSeconds, x.EndSeconds,
                     x.VideoId, x.NormalizedKey,
                     VideoTitle = x.Video!.Title,
                     x.Video.PublishedAt,
@@ -77,7 +81,8 @@ public static class WineEndpoints
                 w.Region, w.Country, w.Vintage,
                 w.Colour.ToString(), w.PriceAud, w.PriceConfidence.ToString(),
                 Dto.ToRetailPrice(w.RetailPriceAud, w.RetailInStock, w.RetailVintage, w.RetailMatch, w.RetailCheckedAt),
-                w.TastingNotes, Dto.ParseDescriptors(w.Descriptors), w.Verdict, w.PurchaseUrl,
+                w.TastingNotes, Dto.ParseDescriptors(w.Descriptors), w.Verdict,
+                Dto.ToEnthusiasm(w.Enthusiasm, w.EnthusiasmFlags), w.PurchaseUrl,
                 w.OrdinalInVideo, w.StartSeconds, w.EndSeconds,
                 w.VideoId, w.VideoTitle, w.PublishedAt,
                 Dto.VideoUrl(w.VideoId), Dto.WatchUrl(w.VideoId, w.StartSeconds),
@@ -90,16 +95,18 @@ public static class WineEndpoints
         api.MapGet("/facets", async (
             WineDbContext db,
             string? search, string? colour, string? grape, string? country, string? region,
-            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock,
+            decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock, int? minEnthusiasm,
             CancellationToken ct) =>
         {
-            var f = WineQuery.ParseFilter(search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock);
+            var f = WineQuery.ParseFilter(
+                search, colour, grape, country, region, minPrice, maxPrice, hasNotes, inStock, minEnthusiasm);
             var wines = db.Wines.AsNoTracking();
 
             var colours = await FacetQuery.Colours(wines, f).ToListAsync(ct);
             var grapes = await FacetQuery.Grapes(wines, db.WineGrapes.AsNoTracking(), f).ToListAsync(ct);
             var countries = await FacetQuery.Countries(wines, f).ToListAsync(ct);
             var regions = await FacetQuery.Regions(wines, f).ToListAsync(ct);
+            var scores = await FacetQuery.Enthusiasm(wines, f).ToListAsync(ct);
 
             // Unfiltered on purpose: these bound the price inputs, so they have to describe the whole
             // collection. Narrowing them as you type would drag the inputs around under the cursor.
@@ -113,10 +120,16 @@ public static class WineEndpoints
                 FacetQuery.Finish(grapes, f.Grape),
                 FacetQuery.Finish(countries, f.Country),
                 FacetQuery.Finish(regions, f),
+                // Sorted by score, not by count: this is an ordinal scale, and a "Most loved" filter
+                // that lists 4 before 5 because there are more 4s reads as broken.
+                scores.OrderByDescending(s => s.Score)
+                    .Select(s => new FacetValue(s.Score.ToString(), s.Count))
+                    .ToList(),
                 hasPrices ? await priced.MinAsync(w => w.PriceAud, ct) : null,
                 hasPrices ? await priced.MaxAsync(w => w.PriceAud, ct) : null,
                 // The whole collection, not the filtered count — the page carries that.
-                await wines.CountAsync(ct)));
+                await wines.CountAsync(ct),
+                await wines.CountAsync(w => w.Enthusiasm != null, ct)));
         });
 
         api.MapGet("/videos/{id}", async (WineDbContext db, string id, CancellationToken ct) =>

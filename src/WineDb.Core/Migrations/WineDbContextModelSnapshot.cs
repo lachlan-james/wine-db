@@ -193,6 +193,12 @@ namespace WineDb.Core.Migrations
                     b.Property<int?>("EndSeconds")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Enthusiasm")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EnthusiasmFlags")
+                        .HasColumnType("int");
+
                     b.Property<string>("Grape")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
@@ -256,6 +262,9 @@ namespace WineDb.Core.Migrations
                     b.Property<int?>("RetailVintage")
                         .HasColumnType("int");
 
+                    b.Property<DateTime?>("ScoredAt")
+                        .HasColumnType("datetime2");
+
                     b.Property<int?>("StartSeconds")
                         .HasColumnType("int");
 
@@ -277,6 +286,8 @@ namespace WineDb.Core.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("Country");
+
+                    b.HasIndex("Enthusiasm");
 
                     b.HasIndex("Grape");
 

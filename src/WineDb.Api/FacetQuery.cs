@@ -50,6 +50,15 @@ public static class FacetQuery
             .GroupBy(w => new { Region = w.Region!, w.Country })
             .Select(g => new RegionFacet(g.Key.Region, g.Count(), g.Key.Country));
 
+    /// <summary>Counts per score, with the enthusiasm filter itself dropped — same rule as every
+    /// other dimension, so raising the threshold never empties the control that sets it. Unscored
+    /// wines are left out entirely rather than counted as a bucket: there is no score to show.</summary>
+    public static IQueryable<ScoreCount> Enthusiasm(IQueryable<Wine> wines, WineFilter f) =>
+        WineQuery.Apply(wines, f with { MinEnthusiasm = null })
+            .Where(w => w.Enthusiasm != null)
+            .GroupBy(w => w.Enthusiasm!.Value)
+            .Select(g => new ScoreCount(g.Key, g.Count()));
+
     /// <summary>Orders a facet list and keeps the selected value in it.
     ///
     /// Ordering is done here, in memory, because EF cannot translate an ORDER BY over the projected
@@ -76,6 +85,10 @@ public static class FacetQuery
             .ThenBy(v => v.Value, StringComparer.OrdinalIgnoreCase)
             .ToList();
 }
+
+/// <summary>Intermediate for the enthusiasm facet: the group key is an int, and formatting it has
+/// to happen after the query.</summary>
+public record ScoreCount(int Score, int Count);
 
 /// <summary>Intermediate for the colour facet only: the group key is the enum, and turning it into
 /// its string name has to happen after the query, not inside it.</summary>

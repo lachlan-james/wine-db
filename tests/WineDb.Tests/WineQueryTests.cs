@@ -19,7 +19,8 @@ public class WineQueryTests
         string? notes = null,
         string? descriptors = null,
         int? vintage = null,
-        DateTime? published = null) => new()
+        DateTime? published = null,
+        int? enthusiasm = null) => new()
         {
             Id = id,
             VideoId = "v1",
@@ -36,6 +37,8 @@ public class WineQueryTests
             TastingNotes = notes,
             Descriptors = descriptors,
             Vintage = vintage,
+            Enthusiasm = enthusiasm,
+            ScoredAt = enthusiasm == null ? null : new DateTime(2026, 7, 28, 0, 0, 0, DateTimeKind.Utc),
             Video = new Video { Id = "v1", Title = "t", PublishedAt = published },
         };
 
@@ -162,6 +165,60 @@ public class WineQueryTests
     {
         Assert.Equal((expectedPage, expectedSize), WineQuery.ClampPaging(page, pageSize));
     }
+
+    [Fact]
+    public void An_enthusiasm_filter_means_scored_at_least_this_well_not_unscored_too()
+    {
+        // Null is "we never asked" — 136 wines have no verdict to score. Sweeping them into "3 and
+        // up" would be inventing a judgement; sweeping them out of "0 and up" would be the same
+        // mistake pointed the other way, which is why the filter tests the null explicitly.
+        var loved = W(1, enthusiasm: 5);
+        var fine = W(2, enthusiasm: 3);
+        var poor = W(3, enthusiasm: 1);
+        var unscored = W(4);
+
+        Assert.Equal([1, 2], Filter(new WineFilter(MinEnthusiasm: 3), loved, fine, poor, unscored).Select(w => w.Id));
+        Assert.Equal([1, 2, 3], Filter(new WineFilter(MinEnthusiasm: 0), loved, fine, poor, unscored).Select(w => w.Id));
+    }
+
+    [Fact]
+    public void An_enthusiasm_sort_excludes_unscored_wines_rather_than_ordering_them_last()
+    {
+        var wines = new[] { W(1, enthusiasm: 4), W(2), W(3, enthusiasm: 5) };
+
+        var scoped = WineQuery.ScopeToSort(wines.AsQueryable(), "enthusiasm");
+        Assert.Equal([1, 3], scoped.Select(w => w.Id).Order());
+
+        // Every other sort leaves the set alone: an unscored wine is a perfectly good wine.
+        Assert.Equal(3, WineQuery.ScopeToSort(wines.AsQueryable(), "price").Count());
+        Assert.Equal(3, WineQuery.ScopeToSort(wines.AsQueryable(), null).Count());
+    }
+
+    [Fact]
+    public void Most_loved_sorts_high_to_low_then_newest_first()
+    {
+        var wines = new[]
+        {
+            W(1, enthusiasm: 4, published: new DateTime(2024, 1, 1)),
+            W(2, enthusiasm: 5, published: new DateTime(2023, 1, 1)),
+            W(3, enthusiasm: 5, published: new DateTime(2026, 1, 1)),
+        };
+
+        Assert.Equal([3, 2, 1], WineQuery.Sort(wines.AsQueryable(), "enthusiasm").Select(w => w.Id));
+        Assert.Equal([1, 3, 2], WineQuery.Sort(wines.AsQueryable(), "enthusiasm-asc").Select(w => w.Id));
+    }
+
+    [Fact]
+    public void Enthusiasm_out_of_range_is_clamped_rather_than_rejected()
+    {
+        // A browse UI, so a hand-edited query string narrows to the top of the scale instead of 400ing.
+        Assert.Equal(5, ParsedFilter(minEnthusiasm: 9).MinEnthusiasm);
+        Assert.Equal(0, ParsedFilter(minEnthusiasm: -1).MinEnthusiasm);
+        Assert.Null(ParsedFilter(minEnthusiasm: null).MinEnthusiasm);
+    }
+
+    private static WineFilter ParsedFilter(int? minEnthusiasm) =>
+        WineQuery.ParseFilter(null, null, null, null, null, null, null, null, null, minEnthusiasm);
 
     [Fact]
     public void Grouping_is_refused_when_the_key_is_only_a_producer()

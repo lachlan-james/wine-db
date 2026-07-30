@@ -1,4 +1,5 @@
 using WineDb.Core.Entities;
+using WineDb.Core.Extraction;
 
 namespace WineDb.Api;
 
@@ -11,7 +12,8 @@ public record WineFilter(
     decimal? MinPrice = null,
     decimal? MaxPrice = null,
     bool? HasNotes = null,
-    bool? InStock = null);
+    bool? InStock = null,
+    int? MinEnthusiasm = null);
 
 /// <summary>Filtering and sorting for the wine list. Pure <see cref="IQueryable"/> composition so it
 /// runs in SQL Server against the real DB and against a list in tests.</summary>
@@ -22,7 +24,8 @@ public static class WineQuery
 
     public static WineFilter ParseFilter(
         string? search, string? colour, string? grape, string? country, string? region,
-        decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock) => new(
+        decimal? minPrice, decimal? maxPrice, bool? hasNotes, bool? inStock,
+        int? minEnthusiasm = null) => new(
             Search: string.IsNullOrWhiteSpace(search) ? null : search.Trim(),
             Colour: Enum.TryParse<WineColour>(colour, ignoreCase: true, out var c) ? c : null,
             Grape: string.IsNullOrWhiteSpace(grape) ? null : grape.Trim(),
@@ -31,7 +34,10 @@ public static class WineQuery
             MinPrice: minPrice,
             MaxPrice: maxPrice,
             HasNotes: hasNotes,
-            InStock: inStock);
+            InStock: inStock,
+            MinEnthusiasm: minEnthusiasm is { } e
+                ? Math.Clamp(e, VerdictScoringSchema.MinScore, VerdictScoringSchema.MaxScore)
+                : null);
 
     public static IQueryable<Wine> Apply(IQueryable<Wine> q, WineFilter f)
     {
@@ -75,8 +81,25 @@ public static class WineQuery
         if (f.InStock is true) q = q.Where(w => w.RetailInStock == true);
         if (f.InStock is false) q = q.Where(w => w.RetailInStock == false);
 
+        // Same shape as the price filter: an unscored wine is not a zero-enthusiasm wine. 136 wines
+        // have no verdict to score, and asking for "3 and up" must not sweep them in or out on a
+        // judgement nobody made.
+        if (f.MinEnthusiasm is { } minScore) q = q.Where(w => w.Enthusiasm != null && w.Enthusiasm >= minScore);
+
         return q;
     }
+
+    /// <summary>Whether the requested sort orders by enthusiasm.</summary>
+    public static bool IsEnthusiasmSort(string? sort) =>
+        sort?.ToLowerInvariant() is "enthusiasm" or "enthusiasm-asc";
+
+    /// <summary>Restricts the set to scored wines when sorting by enthusiasm.
+    ///
+    /// Applied before the count and the sort, so "Most loved" shows a page of wines that were
+    /// actually scored rather than 136 unscored ones piled at one end. Null is "we never asked",
+    /// and there is no honest place to order it.</summary>
+    public static IQueryable<Wine> ScopeToSort(IQueryable<Wine> q, string? sort) =>
+        IsEnthusiasmSort(sort) ? q.Where(w => w.Enthusiasm != null) : q;
 
     /// <summary>Unknown sort keys fall back to <c>recent</c> rather than 400-ing — this is a browse UI.
     /// Every sort ends on Id so paging is stable when the primary key ties.</summary>
@@ -88,6 +111,12 @@ public static class WineQuery
         // Sorts the shop price for the same reason the filter does — it's the column being clicked.
         "price" => q.OrderBy(w => w.RetailPriceAud == null).ThenBy(w => w.RetailPriceAud).ThenBy(w => w.Id),
         "price-desc" => q.OrderBy(w => w.RetailPriceAud == null).ThenByDescending(w => w.RetailPriceAud).ThenBy(w => w.Id),
+        // "Most loved". Unscored wines are already gone by here — see ScopeToSort. Within a score,
+        // newest first, so the top of the list is buyable rather than a decade old.
+        "enthusiasm" => q.OrderByDescending(w => w.Enthusiasm)
+            .ThenByDescending(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
+        "enthusiasm-asc" => q.OrderBy(w => w.Enthusiasm)
+            .ThenByDescending(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
         _ => q.OrderByDescending(w => w.Video!.PublishedAt).ThenBy(w => w.Id),
     };
 

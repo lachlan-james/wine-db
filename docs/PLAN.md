@@ -1,13 +1,17 @@
 # Wine DB — Implementation Plan
 
-> **Status: M1–M4 complete (2026-07-24). Pipeline, API and UI all done. M5 (`refresh`) and M6 (verdict scoring) are left.**
+> **Status: M1–M6 complete (2026-07-28). The plan is fully delivered — pipeline, API, UI, `refresh`, and verdict scoring. Nothing is outstanding.**
 >
 > **Read [RESEARCH.md](./RESEARCH.md) first.** It has the verified channel ID, the real description/VTT formats with examples, the boilerplate strip list, fixture video IDs, and local environment state. Several findings there cost live probing or a failed run to obtain and are not guessable.
 
 ## Start here (next session)
 
-**Everything but M5 and M6 is done.** 437 videos, 1,389 wines, 1,250 with tasting notes, ~$13 spent
-in total as forecast. The API and UI are built and running against that data. 149 tests green.
+**Everything is done.** 438 videos, 1,389 wines, 1,250 with tasting notes, **1,253 scored for
+enthusiasm**, ~$13.45 spent in total. The API and UI are built and running against that data.
+203 tests green.
+
+There is no next milestone. What remains is operating it: run `refresh` when the channel posts,
+and `sync-retail` when the prices look stale.
 
 ### Running it
 
@@ -16,39 +20,41 @@ in total as forecast. The API and UI are built and running against that data. 14
 ./scripts/run-local.sh --dev    # API on :5180, Vite with HMR on :5173
 ./scripts/import-wines.sh       # dry run of the full ingest: what's new, what it would cost
 ./scripts/import-wines.sh --apply
+
+dotnet run --project src/WineDb.Ingest -- refresh            # the same chain, unattended
+dotnet run --project src/WineDb.Ingest -- refresh --dry-run
 ```
 
 Both scripts start `wine-db-mssql` if it isn't up and wait for it to report healthy.
 `import-wines.sh` chains sync-videos → fetch-details → extract-wines → extract-notes →
-normalize-grapes; it is
+normalize-grapes → normalize-text → score-verdicts; it is
 **dry-run by default**, and even with `--apply` it shows the cost estimate and asks before each of
-the two paid steps. `--limit N`, `--video ID` and `--force` pass straight through to the CLI.
+the three paid steps. `--limit N`, `--video ID` and `--force` pass straight through to the CLI.
+
+`refresh` (M5) runs the same chain plus `sync-retail` in one process, without the prompts, and is
+what a weekly cron would call. It refuses a backfill-sized work set (>25 videos or >150 wines)
+without `--force`, so it can never quietly turn into the $13 backfill.
 
 Underneath, `npm run build` writes into `src/WineDb.Api/wwwroot/`, which is gitignored — the API
 serves whatever is there and works fine with nothing there at all.
 
-1. **Next deliverable is M5** — a `refresh` command that picks up new videos and runs both passes
-   over only those. Everything it needs already exists; it is `sync-videos` + `fetch-details` +
-   the two extract commands chained, relying on their existing skip-completed behaviour.
-2. **M6 is "which wines did they love most"** — a third, cheap LLM pass that turns the free-text
-   `Verdict` into a sortable score. Designed below under `score-verdicts`. Roughly **$0.30** on
-   Haiku 4.5 via batch, one-off. Ships with a free `normalize-text` command that fixes 39 rows
-   carrying literal `—` escapes.
-3. **No further LLM spend is needed for the existing data** unless the channel publishes new videos,
-   or you re-run a pass with `--force`. Both extract commands are idempotent and skip completed work.
-   M6 is new, optional spend.
-4. **Note-to-wine slice alignment has been verified** (2026-07-24) — see the M4 notes below. That
-   was the last open question hanging over the data.
+1. **No further LLM spend is needed** unless the channel publishes new videos, or you re-run a pass
+   with `--force`. All three passes are idempotent and skip completed work.
+2. **Note-to-wine slice alignment has been verified** (2026-07-24) — see the M4 notes below.
+3. **The enthusiasm scores are the model's read of a verdict that was itself a paraphrase.** They
+   are good for "show me 30 wines worth buying" and are not ratings. The UI keeps the verdict next
+   to the number for exactly this reason.
 
 ### Current data state
 
 | | |
 |---|---|
-| Videos | 437, all with descriptions; 425 with transcripts (12 genuinely have no English captions) |
-| Extracted / NoWines / Failed | 257 / 180 / **0** |
+| Videos | 438, all with descriptions; 426 with transcripts (12 genuinely have no English captions) |
+| Extracted / NoWines / Failed | 257 / 181 / **0** |
 | Wines | 1,389 across 257 videos |
 | Field completeness | producer 1366, purchase URL 1296, vintage 1253, colour 1341, region 940 |
 | Tasting notes | **1,250** wines; 1,248 with descriptors, 1,253 with a verdict |
+| Enthusiasm | **1,253 scored**, 136 never scored (no verdict to score). 5: 222, 4: 610, 3: 217, 2: 166, 1: 31, 0: 7 |
 | Prices | 36 `Stated` (said aloud after the reveal, $23–$120), 26 `Inferred` (from the description) |
 | No notes, by reason | 69 wines on videos with no timestamp index, 49 with no transcript, 19 whose segment turned out to have nothing in it, 2 whose slice was too short to send |
 
@@ -80,13 +86,16 @@ API serves from `wwwroot`, so it is one `dotnet run`. See "M4 as built" below fo
 src/WineDb.Api/                  Program, WineEndpoints, WineQuery, Dtos
 web/src/                         App, Filters, WineTable, WineDetail, api.ts, styles.css
 src/WineDb.Core/Entities/        Video, Wine, WineGrape, BatchJob, enums
-src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser, GrapeParser
+src/WineDb.Core/Parsing/         DescriptionCleaner, TimestampIndex, VttParser, GrapeParser,
+                                 TextUnescaper
 src/WineDb.Core/Extraction/      WineExtractionResult/Schema/Prompt, WineNormalizer, WineLabel,
                                  ExtractionWriter, BatchCustomId,
-                                 NotesExtractionResult/Schema/Prompt, NotesWriter
-src/WineDb.Ingest/Extraction/    WineExtractor, NotesExtractor, BatchResults
+                                 NotesExtractionResult/Schema/Prompt, NotesWriter,
+                                 VerdictScoringResult/Schema/Prompt, VerdictScoreWriter
+src/WineDb.Ingest/Extraction/    WineExtractor, NotesExtractor, VerdictScorer, BatchResults
 src/WineDb.Ingest/Commands/      SyncVideos, FetchDetails, ExtractWines, ExtractNotes,
-                                 RelabelWines, NormalizeGrapes
+                                 RelabelWines, NormalizeGrapes, NormalizeText, ScoreVerdicts,
+                                 SyncRetail, Refresh
 tests/WineDb.Tests/Fixtures/     4 descriptions + 2 VTTs, saved verbatim from the DB
 ```
 
@@ -379,7 +388,12 @@ SELECT Id, Verdict FROM Wines WHERE Verdict LIKE '%\u00%' OR Verdict LIKE '%\u20
 
 ### 6. `score-verdicts` — Claude pass 3 (verdict → enthusiasm score)
 
-**Not built.** The question this answers is "which wines did Bottle Shock actually love", which the
+**Built and run.** 1,253 requests in one batch: 1,233 applied after a 20-wine trial, 0 failed, ~3
+minutes. `--dry-run` priced it at $0.43 against the $0.30 forecast — the gap is the ~450-token
+system prompt on every request, which prompt caching cannot recover because Haiku 4.5's minimum
+cacheable prefix is larger than the whole prompt.
+
+The question this answers is "which wines did Bottle Shock actually love", which the
 data supports well: 1,253 of 1,389 wines carry a `Verdict`, and because they were all written by one
 prompt in pass 2 the vocabulary is unusually regular.
 
@@ -427,7 +441,30 @@ what lets the UI say so instead of burying it. Same for a 5 that only one taster
 `ScoredAt` is stamped whenever a response comes back, including a 0, so re-runs don't re-spend;
 `--force` re-scores. Wines with a null `Verdict` are never in the work set.
 
-**Cost.** 1,253 requests, ~300 input / ~30 output tokens each including per-request prompt overhead:
+**What the trial changed.** `--limit 20` was run four times, ~1c each, reading all 20 against the
+rubric every time. Three real defects, none of which `--dry-run` could have found:
+
+1. **Plain praise scored 3 instead of 4.** The rubric says 3 needs a stated reservation, and the
+   model was reading understated wording ("well liked as a tasty everyday red") as one. Fixed by
+   saying so explicitly rather than by rewording the anchors.
+2. **Flags fired on silence.** With the score fixed, `unanimous` started appearing on any verdict
+   that merely failed to mention disagreement — and `divisive` went missing from "not perfect for
+   everyone". Each flag now names the evidence it needs, and "silence is not evidence" is stated
+   once for all of them.
+3. **The top of the scale collapsed.** Evidence-gating the flags took "a clear favourite they'd buy
+   by the six-pack" from 5 to 4, because it lacked the third signal. The 5 anchor now says
+   explicitly that love plus *either* standout or multiple bottles is enough.
+
+The lesson generalises: each fix moved something adjacent, and only reading the whole 20 each time
+caught it. A single trial would have shipped defect 2 or 3.
+
+**`effort` is not supported on Haiku 4.5 and must not be sent.** The other two passes set it on
+every request; this one deliberately does not, which is why `ScoringSettings` is its own record
+rather than a reuse of `ExtractionSettings`. Sending it would have been a 400 on all 1,253 batch
+requests at submission — the same failure mode as the `maxItems` keyword in M3.
+
+**Cost.** 1,253 requests, ~530 input (counted) / ~30 output tokens each including per-request prompt
+overhead:
 
 | Model | Batch rate in/out | Estimate |
 |---|---|---|
@@ -534,8 +571,31 @@ through the enum, and an enthusiasm sort excludes unscored wines rather than ord
 | ~~M2~~ | ~~pass 1 + batch plumbing~~ | **Done 2026-07-23** — 1,389 wines from 257 videos, ~$5, across two runs (the first exhausted the balance with 2 videos left). |
 | ~~M3~~ | ~~pass 2 tasting notes~~ | **Done 2026-07-23** — 1,250 wines with notes, 36 revealed prices. Batch of 1,264: all applied, none failed. Still worth spot-checking a few against the video at the timestamp. |
 | ~~M4~~ | ~~API + React UI~~ | **Done 2026-07-24** — browse, filter, search notes, click through to the exact moment on YouTube. One `dotnet run` serves both. No LLM spend. |
-| M5 | `refresh` command for new videos | run against the channel, only new videos processed |
-| M6 | `normalize-text` (free) + `score-verdicts` + sort/filter in the UI | 39 escaped rows repaired; 1,253 wines scored for ~$0.30; "Most loved" sort returns wines whose verdicts you agree with on a read-through |
+| ~~M5~~ | ~~`refresh` command for new videos~~ | **Done 2026-07-28** — run against the live channel: 1 new video of 438 found, fetched, extracted (no lineup) and nothing else touched. |
+| ~~M6~~ | ~~`normalize-text` (free) + `score-verdicts` + sort/filter in the UI~~ | **Done 2026-07-28** — 36 escaped rows repaired; 1,253 wines scored in one batch (1,233 applied, 0 failed) for ~$0.45; "Most loved" sort and an enthusiasm filter in the UI. |
+
+### M5 and M6 as built — deviations from the design above
+
+- **`refresh` also runs `normalize-text`, `score-verdicts` and `sync-retail`**, not just the four
+  commands the design named. Both were written after this plan: without the retail sync a new wine
+  shows "no price" until someone remembers to run it, and without scoring the new wines are the only
+  unscored rows in a "Most loved" list, which reads as the model disliking them.
+- **`refresh` refuses a backfill-sized work set without `--force`** (>25 videos or >150 wines). The
+  verb says "refresh"; the guard makes that true. `import-wines.sh` remains the path that prices
+  each step and asks.
+- **The scoring pass sends no `effort`.** Haiku 4.5 rejects the parameter, and on the batch path
+  that is a 400 on all 1,253 requests at submission. `ScoringSettings` is deliberately a separate
+  record from `ExtractionSettings` so the two proven passes don't move when this one is tuned.
+- **`normalize-text` parses the descriptor JSON rather than decoding the raw column.** All three
+  descriptor rows that match the `\u` search are *correctly* escaped — `\u0027` for an apostrophe,
+  `\u00E9` for é — written that way by `JsonSerializer` itself. Decoding the column text would have
+  corrupted three working rows to repair none. The real corruption was 35 verdicts and 1 note, all
+  plain text. 36 rows repaired, not the 39 forecast.
+- **The 0-5 range is an `enum` in the schema, not `minimum`/`maximum`.** Structured outputs reject
+  numerical constraints the same way they reject `maxItems`. There is a test asserting neither
+  keyword reappears.
+- **Four trial runs, not one.** Each rubric fix moved something adjacent — see the trial notes under
+  `score-verdicts`. Reading all 20 outputs after every change is what caught it.
 
 M1 is entirely free and de-risks the expensive part — if yt-dlp output disappoints, we find out before spending anything.
 
@@ -558,8 +618,10 @@ dotnet run --project src/WineDb.Ingest -- normalize-text --dry-run    # M6: esca
 dotnet run --project src/WineDb.Ingest -- normalize-text
 dotnet run --project src/WineDb.Ingest -- score-verdicts --dry-run    # cost estimate, no spend
 dotnet run --project src/WineDb.Ingest -- score-verdicts --limit 20   # trial: read all 20 vs rubric
-dotnet run --project src/WineDb.Ingest -- score-verdicts              # ~$0.30, batch
-dotnet test                                             # 104 tests, no DB or network needed
+dotnet run --project src/WineDb.Ingest -- score-verdicts              # ~$0.45, batch
+dotnet run --project src/WineDb.Ingest -- refresh --dry-run           # M5: the whole chain, priced
+dotnet run --project src/WineDb.Ingest -- refresh                     # only what is new
+dotnet test                                             # 203 tests, no DB or network needed
 cd web && npm run build && cd .. && dotnet run --project src/WineDb.Api
 ```
 

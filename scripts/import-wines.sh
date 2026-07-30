@@ -85,10 +85,13 @@ if [ "$apply" = 0 ]; then
   say "DRY RUN — nothing will be changed or spent. Re-run with --apply when the plan looks right."
 fi
 
-run_step      "1/5  sync-videos    (free)  — list the channel, upsert new videos" sync-videos
-run_step      "2/5  fetch-details  (free)  — description + captions for anything missing" fetch-details
-run_paid_step "3/5  extract-wines  (PAID)  — description -> wines" extract-wines
-run_paid_step "4/5  extract-notes  (PAID)  — transcript slice -> tasting notes" extract-notes
-run_step      "5/5  normalize-grapes (free) — split grape strings into canonical varieties" normalize-grapes
+run_step      "1/7  sync-videos    (free)  — list the channel, upsert new videos" sync-videos
+run_step      "2/7  fetch-details  (free)  — description + captions for anything missing" fetch-details
+run_paid_step "3/7  extract-wines  (PAID)  — description -> wines" extract-wines
+run_paid_step "4/7  extract-notes  (PAID)  — transcript slice -> tasting notes" extract-notes
+run_step      "5/7  normalize-grapes (free) — split grape strings into canonical varieties" normalize-grapes
+# Before scoring, not after: a verdict carrying a literal escape is corrupted input to pass 3.
+run_step      "6/7  normalize-text (free)  — decode leftover \\uXXXX escapes in notes and verdicts" normalize-text
+run_paid_step "7/7  score-verdicts (PAID)  — verdict -> 0-5 enthusiasm score (Haiku, ~\$0.45 for the lot)" score-verdicts
 
 say "Done. Browse it with ./scripts/run-local.sh"

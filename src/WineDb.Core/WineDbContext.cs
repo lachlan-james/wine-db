@@ -48,6 +48,10 @@ public class WineDbContext(DbContextOptions<WineDbContext> options) : DbContext(
             e.HasIndex(w => w.RetailPriceAud);
             e.HasIndex(w => w.RetailInStock);
 
+            // "Most loved" sorts and filters on this; it is a narrow scalar for the same reason the
+            // retail price is one.
+            e.HasIndex(w => w.Enthusiasm);
+
             e.HasOne(w => w.Video)
                 .WithMany(v => v.Wines)
                 .HasForeignKey(w => w.VideoId)

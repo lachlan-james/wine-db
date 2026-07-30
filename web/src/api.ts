@@ -13,6 +13,7 @@ export interface WineListItem {
   hasNotes: boolean
   purchaseUrl: string | null
   retail: RetailPrice | null
+  enthusiasm: Enthusiasm | null
   videoId: string
   videoTitle: string
   publishedAt: string | null
@@ -28,6 +29,17 @@ export interface RetailPrice {
   vintage: number | null
   isDifferentVintage: boolean
   checkedAt: string
+}
+
+/// How well received the wine was, 0-5, scored from its verdict. Null means it was never scored —
+/// 136 wines carry no verdict at all — which is different from "unremarkable", so the UI shows
+/// nothing rather than a zero.
+///
+/// The flags carry what the number can't: a `Divisive` 3 and a plain 3 are different
+/// recommendations, and the score alone hides that.
+export interface Enthusiasm {
+  score: number
+  flags: string[]
 }
 
 export interface WineMention {
@@ -77,9 +89,12 @@ export interface Facets {
   grapes: FacetValue[]
   countries: FacetValue[]
   regions: RegionFacet[]
+  /// One entry per score present, "5" down to "0".
+  enthusiasm: FacetValue[]
   minPrice: number | null
   maxPrice: number | null
   totalWines: number
+  scoredWines: number
 }
 
 export interface Paged<T> {
@@ -99,6 +114,7 @@ export interface WineFilters {
   maxPrice: string
   hasNotes: boolean
   inStock: boolean
+  minEnthusiasm: string
   sort: string
 }
 
@@ -112,6 +128,7 @@ export const emptyFilters: WineFilters = {
   maxPrice: '',
   hasNotes: false,
   inStock: false,
+  minEnthusiasm: '',
   sort: 'recent',
 }
 
@@ -128,6 +145,7 @@ export function facetQuery(f: WineFilters): string {
   if (f.maxPrice) q.set('maxPrice', f.maxPrice)
   if (f.hasNotes) q.set('hasNotes', 'true')
   if (f.inStock) q.set('inStock', 'true')
+  if (f.minEnthusiasm) q.set('minEnthusiasm', f.minEnthusiasm)
   return q.toString()
 }
 

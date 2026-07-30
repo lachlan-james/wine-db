@@ -45,7 +45,8 @@ export function Filters({ facets, filters, onChange, onReset }: Props) {
   const dirty =
     filters.search !== '' || filters.colour !== '' || filters.grape !== '' ||
     filters.country !== '' || filters.region !== '' ||
-    filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes || filters.inStock
+    filters.minPrice !== '' || filters.maxPrice !== '' || filters.hasNotes || filters.inStock ||
+    filters.minEnthusiasm !== ''
 
   return (
     <aside className="filters">
@@ -74,6 +75,34 @@ export function Filters({ facets, filters, onChange, onReset }: Props) {
         name="Region" value={filters.region} values={facets?.regions}
         keyOf={r => `${r.country}|${r.value}`}
         onChange={region => onChange({ region })} />
+
+      {/* Buckets come back per score; the control offers thresholds, so the counts are summed up
+          the scale. Only scored wines are counted — the 136 with no verdict were never asked. */}
+      <label className="field">
+        <span>Most loved</span>
+        <select
+          value={filters.minEnthusiasm}
+          disabled={facets === undefined || facets === null}
+          onChange={e => onChange({ minEnthusiasm: e.target.value })}
+        >
+          <option value="">Any</option>
+          {[5, 4, 3].map(threshold => {
+            const count = (facets?.enthusiasm ?? [])
+              .filter(v => Number(v.value) >= threshold)
+              .reduce((sum, v) => sum + v.count, 0)
+            return (
+              <option key={threshold} value={String(threshold)}>
+                {threshold === 5 ? 'Loved (5)' : `${threshold} and up`} ({count})
+              </option>
+            )
+          })}
+        </select>
+      </label>
+      {/* The number is the model's read of the verdict, not a rating — say so once, here, rather
+          than qualify it on every row. */}
+      <small className="hint">
+        Scored from what the tasters said. The verdict behind each score is on the wine.
+      </small>
 
       <div className="field">
         <span>Price (AUD)</span>
